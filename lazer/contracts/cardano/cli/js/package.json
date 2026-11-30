@@ -6,7 +6,7 @@
     "@pythnetwork/xc-admin-common": "workspace:*",
     "@wormhole-foundation/sdk-definitions": "^0.10.12",
     "date-fns": "catalog:",
-    "effect": "^3.21.1",
+    "effect": "^3.22.1",
     "yargs": "catalog:"
   },
   "description": "TypeScript SDK for the Pyth Lazer Cardano contract",
