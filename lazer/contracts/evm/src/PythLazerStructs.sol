@@ -23,7 +23,8 @@ library PythLazerStructs {
         MarketSession,
         EmaPrice,
         EmaConfidence,
-        FeedUpdateTimestamp
+        FeedUpdateTimestamp,
+        UpdateMarketSession
     }
 
     // Tri-state for a property's availability within a feed at a given timestamp
@@ -64,11 +65,12 @@ library PythLazerStructs {
         int64 _fundingRate;
         uint64 _fundingTimestamp;
         uint64 _fundingRateInterval;
-        // Slot 4: (25 bytes): 1 + 8 + 8 + 8
+        // Slot 4: (26 bytes): 1 + 8 + 8 + 8 + 1
         MarketSession _marketSession;
         int64 _emaPrice;
         uint64 _emaConfidence;
         uint64 _feedUpdateTimestamp;
+        MarketSession _updateMarketSession;
     }
 
     struct Update {

@@ -451,3 +451,17 @@ public fun test_parse_truncated_data() {
     state.destroy();
     clock.destroy_for_testing();
 }
+
+#[test]
+public fun test_parse_feed_skips_update_market_session() {
+    // feed id 1 with two properties: market session = closed, update market session = regular
+    let mut cursor = iota::bcs::new(x"01000000020904000d010000");
+    let feed = pyth_lazer::feed::parse_from_cursor(&mut cursor);
+    assert!(feed.market_session().is_some_and!(|s| s.is_closed()));
+    assert!(cursor.into_remainder_bytes().is_empty());
+
+    // update market session with no value
+    let mut cursor = iota::bcs::new(x"01000000010d00");
+    pyth_lazer::feed::parse_from_cursor(&mut cursor);
+    assert!(cursor.into_remainder_bytes().is_empty());
+}

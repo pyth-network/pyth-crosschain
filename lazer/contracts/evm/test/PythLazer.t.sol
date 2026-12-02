@@ -387,7 +387,11 @@ contract PythLazerTest is Test {
         bytes memory valueBytes
     ) internal pure returns (bytes memory) {
         // Funding properties (6, 7, 8) need a bool flag before the value
-        if ((propertyId >= 6 && propertyId <= 8) || propertyId == 12) {
+        if (
+            (propertyId >= 6 && propertyId <= 8) ||
+            propertyId == 12 ||
+            propertyId == 13
+        ) {
             return abi.encodePacked(propertyId, uint8(1), valueBytes);
         } else {
             // MarketSession (9) and other properties don't need the exists flag
@@ -401,8 +405,8 @@ contract PythLazerTest is Test {
         uint8 propertyId
     ) internal pure returns (bytes memory) {
         require(
-            propertyId >= 6 && propertyId <= 8,
-            "Only for funding properties"
+            (propertyId >= 6 && propertyId <= 8) || propertyId == 13,
+            "Only for properties with an exists flag"
         );
         return abi.encodePacked(propertyId, uint8(0));
     }
@@ -716,6 +720,45 @@ contract PythLazerTest is Test {
         );
     }
 
+    /// @notice Test parsing UpdateMarketSession property
+    function test_parseUpdate_updateMarketSession() public {
+        bytes[] memory properties = new bytes[](2);
+        properties[0] = buildProperty(9, encodeInt16(4)); // marketSession (4 = CLOSED)
+        properties[1] = buildProperty(13, encodeInt16(0)); // updateMarketSession (0 = REGULAR)
+
+        bytes[] memory feeds = new bytes[](2);
+        feeds[0] = buildFeedDataMulti(1, properties);
+
+        bytes[] memory properties2 = new bytes[](1);
+        properties2[0] = buildPropertyNone(13);
+        feeds[1] = buildFeedDataMulti(2, properties2);
+
+        bytes memory payload = buildPayload(
+            1700000000,
+            PythLazerStructs.Channel.RealTime,
+            feeds
+        );
+
+        PythLazerStructs.Update memory update = PythLazerLib
+            .parseUpdateFromPayload(payload);
+
+        PythLazerStructs.Feed memory feed = update.feeds[0];
+        assertEq(
+            uint8(PythLazerLib.getMarketSession(feed)),
+            uint8(PythLazerStructs.MarketSession.Closed)
+        );
+        assertTrue(PythLazerLib.isUpdateMarketSessionRequested(feed));
+        assertTrue(PythLazerLib.hasUpdateMarketSession(feed));
+        assertEq(
+            uint8(PythLazerLib.getUpdateMarketSession(feed)),
+            uint8(PythLazerStructs.MarketSession.Regular)
+        );
+
+        PythLazerStructs.Feed memory feed2 = update.feeds[1];
+        assertTrue(PythLazerLib.isUpdateMarketSessionRequested(feed2));
+        assertFalse(PythLazerLib.hasUpdateMarketSession(feed2));
+    }
+
     /// @notice Test MarketSession getter when not requested
     function test_parseUpdate_marketSessionNotRequested() public {
         bytes[] memory properties = new bytes[](2);
@@ -850,8 +893,8 @@ contract PythLazerTest is Test {
 
     /// @notice Test unknown property ID
     function test_parseUpdate_unknownProperty() public {
-        // Build payload with invalid property ID (13, which is > 12)
-        bytes memory invalidProperty = buildProperty(13, encodeInt64(100));
+        // Build payload with invalid property ID (14, which is > 13)
+        bytes memory invalidProperty = buildProperty(14, encodeInt64(100));
 
         bytes[] memory properties = new bytes[](1);
         properties[0] = invalidProperty;
