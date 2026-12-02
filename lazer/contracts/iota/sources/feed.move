@@ -354,6 +354,12 @@ public(package) fun parse_from_cursor(cursor: &mut bcs::BCS): Feed {
             } else {
                 feed.set_feed_update_timestamp(option::some(option::none()));
             }
+        } else if (property_id == 13) {
+            // Update market session property: validated and skipped, `Feed` does not carry it
+            let exists = cursor.peel_bool();
+            if (exists) {
+                market_session::from_u16(cursor.peel_u16());
+            }
         } else {
             // Unknown property - we cannot safely skip it without knowing its length
             abort EInvalidProperty

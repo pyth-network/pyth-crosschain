@@ -159,7 +159,7 @@ library PythLazerLib {
         returns (PythLazerStructs.PriceFeedProperty property, uint16 new_pos)
     {
         uint8 propertyId = _readBytes1(update, pos);
-        require(propertyId <= 12, "Unknown property");
+        require(propertyId <= 13, "Unknown property");
         property = PythLazerStructs.PriceFeedProperty(propertyId);
         pos += 1;
         new_pos = pos;
@@ -547,6 +547,46 @@ library PythLazerLib {
                             )
                         );
                     }
+                    // Update Market Session Property
+                } else if (
+                    property ==
+                    PythLazerStructs.PriceFeedProperty.UpdateMarketSession
+                ) {
+                    uint8 exists;
+                    (exists, pos) = parseFeedValueUint8(payload, pos);
+                    if (exists != 0) {
+                        int16 updateMarketSessionValue;
+                        (updateMarketSessionValue, pos) = parseFeedValueInt16(
+                            payload,
+                            pos
+                        );
+                        require(
+                            updateMarketSessionValue >= 0 &&
+                                updateMarketSessionValue <= 4,
+                            "Invalid market session value"
+                        );
+                        feed._updateMarketSession = PythLazerStructs
+                            .MarketSession(
+                                uint8(uint16(updateMarketSessionValue))
+                            );
+                        _setPresent(
+                            feed,
+                            uint8(
+                                PythLazerStructs
+                                    .PriceFeedProperty
+                                    .UpdateMarketSession
+                            )
+                        );
+                    } else {
+                        _setApplicableButMissing(
+                            feed,
+                            uint8(
+                                PythLazerStructs
+                                    .PriceFeedProperty
+                                    .UpdateMarketSession
+                            )
+                        );
+                    }
                 } else {
                     // This should never happen due to validation in parseFeedProperty
                     revert("Unexpected property");
@@ -696,6 +736,17 @@ library PythLazerLib {
             );
     }
 
+    /// @notice Check if update market session exists
+    function hasUpdateMarketSession(
+        PythLazerStructs.Feed memory feed
+    ) public pure returns (bool) {
+        return
+            _hasValue(
+                feed,
+                uint8(PythLazerStructs.PriceFeedProperty.UpdateMarketSession)
+            );
+    }
+
     // Requested helpers — property included in this update
     function isPriceRequested(
         PythLazerStructs.Feed memory feed
@@ -821,6 +872,16 @@ library PythLazerLib {
             _isRequested(
                 feed,
                 uint8(PythLazerStructs.PriceFeedProperty.FeedUpdateTimestamp)
+            );
+    }
+
+    function isUpdateMarketSessionRequested(
+        PythLazerStructs.Feed memory feed
+    ) public pure returns (bool) {
+        return
+            _isRequested(
+                feed,
+                uint8(PythLazerStructs.PriceFeedProperty.UpdateMarketSession)
             );
     }
 
@@ -1013,6 +1074,21 @@ library PythLazerLib {
             "feed update timestamp is not present for the timestamp"
         );
         return feed._feedUpdateTimestamp;
+    }
+
+    /// @notice Get update market session (reverts if not exists)
+    function getUpdateMarketSession(
+        PythLazerStructs.Feed memory feed
+    ) public pure returns (PythLazerStructs.MarketSession) {
+        require(
+            isUpdateMarketSessionRequested(feed),
+            "Update market session is not requested for the timestamp"
+        );
+        require(
+            hasUpdateMarketSession(feed),
+            "Update market session is not present for the timestamp"
+        );
+        return feed._updateMarketSession;
     }
 
     /// @notice Get feed ID
