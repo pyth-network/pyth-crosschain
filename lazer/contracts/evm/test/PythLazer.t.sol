@@ -759,6 +759,32 @@ contract PythLazerTest is Test {
         assertFalse(PythLazerLib.hasUpdateMarketSession(feed2));
     }
 
+    /// @notice Test parsing UpdateMarketSession from a payload served by the router
+    function test_parseUpdate_updateMarketSession_realPayload() public {
+        // Feeds 1 and 922 with price, exponent, marketSession, updateMarketSession
+        bytes
+            memory payload = hex"93c7d375000661a5849f62800302000000010400000005747a9877dd04fff80900000d0100000000039a04000000000001d3401804fffb0900010d00";
+
+        PythLazerStructs.Update memory update = PythLazerLib
+            .parseUpdateFromPayload(payload);
+
+        PythLazerStructs.Feed memory feed = update.feeds[0];
+        assertEq(PythLazerLib.getFeedId(feed), 1);
+        assertEq(
+            uint8(PythLazerLib.getUpdateMarketSession(feed)),
+            uint8(PythLazerStructs.MarketSession.Regular)
+        );
+
+        PythLazerStructs.Feed memory feed2 = update.feeds[1];
+        assertEq(PythLazerLib.getFeedId(feed2), 922);
+        assertEq(
+            uint8(PythLazerLib.getMarketSession(feed2)),
+            uint8(PythLazerStructs.MarketSession.PreMarket)
+        );
+        assertTrue(PythLazerLib.isUpdateMarketSessionRequested(feed2));
+        assertFalse(PythLazerLib.hasUpdateMarketSession(feed2));
+    }
+
     /// @notice Test MarketSession getter when not requested
     function test_parseUpdate_marketSessionNotRequested() public {
         bytes[] memory properties = new bytes[](2);

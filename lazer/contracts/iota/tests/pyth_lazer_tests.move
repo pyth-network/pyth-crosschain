@@ -454,14 +454,19 @@ public fun test_parse_truncated_data() {
 
 #[test]
 public fun test_parse_feed_skips_update_market_session() {
-    // feed id 1 with two properties: market session = closed, update market session = regular
-    let mut cursor = iota::bcs::new(x"01000000020904000d010000");
+    // Feed bytes from a payload served by the router, with properties price, exponent,
+    // marketSession and updateMarketSession.
+    // Feed 1: market session = regular, update market session = regular
+    let mut cursor = iota::bcs::new(x"010000000400dd77987a7405000004f8ff0900000d010000");
     let feed = pyth_lazer::feed::parse_from_cursor(&mut cursor);
-    assert!(feed.market_session().is_some_and!(|s| s.is_closed()));
+    assert_eq!(feed.feed_id(), 1);
+    assert!(feed.market_session().is_some_and!(|s| s.is_regular()));
     assert!(cursor.into_remainder_bytes().is_empty());
 
-    // update market session with no value
-    let mut cursor = iota::bcs::new(x"01000000010d00");
-    pyth_lazer::feed::parse_from_cursor(&mut cursor);
+    // Feed 922: market session = pre-market, update market session has no value
+    let mut cursor = iota::bcs::new(x"9a03000004001840d3010000000004fbff0901000d00");
+    let feed = pyth_lazer::feed::parse_from_cursor(&mut cursor);
+    assert_eq!(feed.feed_id(), 922);
+    assert!(feed.market_session().is_some_and!(|s| s.is_pre_market()));
     assert!(cursor.into_remainder_bytes().is_empty());
 }
