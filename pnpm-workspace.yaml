@@ -290,11 +290,19 @@ overrides:
   "uuid@>=11 <11.1.1": ^11.1.1
   "uuid@>=13 <13.0.1": ^13.0.1
   "vite@>=6 <6.4.4": ^6.4.4
-  "ws@>=5 <5.2.5": ^5.2.5
-  "ws@>=6 <6.2.4": ^6.2.4
-  "ws@>=7 <7.5.11": ^7.5.11
-  "ws@>=8 <8.21.0": ^8.21.0
+  "ws@>=5 <5.2.8": ^5.2.8
+  "ws@>=6 <6.2.7": ^6.2.7
+  "ws@>=7 <7.5.14": ^7.5.14
+  "ws@>=8 <8.23.0": ^8.23.0
   "zod@>=4 <4.6.6": ^4.6.6
+
+packageExtensions:
+  # @fractalwagmi/solana-wallet-adapter imports @solana/web3.js but does not
+  # declare it. Without this entry it resolves whichever web3.js version pnpm
+  # hoists, and the xc-admin-frontend build breaks when that is 2.x.
+  "@fractalwagmi/solana-wallet-adapter@0.1":
+    peerDependencies:
+      "@solana/web3.js": ^1.50.0
 
 packageManagerStrict: true
 
