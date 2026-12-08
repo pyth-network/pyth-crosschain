@@ -19,6 +19,7 @@ export const EntropyDeployments = {
   abstract: {
     address: "0x5a4a369F4db5df2054994AF031b7b23949b98c0e",
     chainId: 2741,
+    deprecated: true,
     explorerAccountTemplate: "https://abscan.org/address/$ADDRESS",
     explorerTxTemplate: "https://abscan.org/tx/$ADDRESS",
     icon: "https://icons.llamao.fi/icons/chains/rsz_abstract.jpg?w=20&h=20",
@@ -29,6 +30,7 @@ export const EntropyDeployments = {
   "abstract-sepolia-testnet": {
     address: "0x858687fD592112f7046E394A3Bf10D0C11fF9e63",
     chainId: 11_124,
+    deprecated: true,
     explorerAccountTemplate:
       "https://explorer.testnet.abs.xyz/address/$ADDRESS",
     explorerTxTemplate: "https://explorer.testnet.abs.xyz/tx/$ADDRESS",
