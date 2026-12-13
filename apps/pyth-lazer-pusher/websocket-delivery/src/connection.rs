@@ -391,9 +391,11 @@ async fn run_session_loop(
                         }
                         return DisconnectReason::PingTimeout;
                     }
+                } else {
+                    // Keep the timestamp of the oldest unanswered ping. Refreshing it
+                    // on every interval made elapsed stay below ping_timeout.
+                    ctx.ping_state.record_ping_sent();
                 }
-
-                ctx.ping_state.record_ping_sent();
                 if let Err(e) = write.send(Message::Ping(vec![].into())).await {
                     error!(?e, "failed to send ping");
                     return DisconnectReason::SendError;
@@ -428,5 +430,84 @@ mod tests {
     fn test_ping_state_get_latency_without_ping() {
         let state = PingState::new();
         assert!(state.get_ping_latency().is_none());
+    }
+
+    #[tokio::test]
+    #[allow(
+        clippy::expect_used,
+        reason = "local fixture setup has no recovery path"
+    )]
+    async fn ping_timeout_disconnects_when_no_pong_arrives() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("local addr");
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut request = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                let n = stream.read(&mut buf).await.expect("read handshake");
+                if n == 0 {
+                    return;
+                }
+                request.extend(buf.iter().take(n).copied());
+            }
+            let header = String::from_utf8_lossy(&request);
+            let key = header
+                .lines()
+                .find_map(|line| line.strip_prefix("Sec-WebSocket-Key:"))
+                .expect("websocket key")
+                .trim();
+            let accept = derive_accept_key(key.as_bytes());
+            let response = format!(
+                "HTTP/1.1 101 Switching Protocols\r\n\
+                 Upgrade: websocket\r\n\
+                 Connection: Upgrade\r\n\
+                 Sec-WebSocket-Accept: {accept}\r\n\
+                 \r\n"
+            );
+            stream
+                .write_all(response.as_bytes())
+                .await
+                .expect("write handshake");
+            let mut discard = [0u8; 1024];
+            while stream.read(&mut discard).await.unwrap_or(0) > 0 {}
+        });
+
+        let endpoint = Url::parse(&format!("ws://{addr}")).expect("url");
+        let mut connection = Connection::with_config(
+            endpoint,
+            ConnectionConfig {
+                ping_interval: Some(Duration::from_millis(20)),
+                ping_timeout: Duration::from_millis(80),
+                reconnect_delay_initial: Duration::from_secs(30),
+                reconnect_delay_max: Duration::from_secs(30),
+                ..ConnectionConfig::default()
+            },
+        );
+        let (incoming_tx, _incoming_rx) = mpsc::channel(4);
+        let runtime = AppRuntime::new();
+        connection.start(incoming_tx, runtime.clone());
+
+        let became_connected = tokio::time::timeout(Duration::from_secs(2), async {
+            while !connection.is_connected() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+        assert!(
+            became_connected.is_ok(),
+            "connection should reach the local server"
+        );
+
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(
+            !connection.is_connected(),
+            "an unanswered ping must disconnect before the next interval refreshes the timer"
+        );
+        runtime.shutdown();
     }
 }
