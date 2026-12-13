@@ -52,7 +52,28 @@ import {
 } from "./vaa";
 
 export type PriceUpdateAccount =
-  IdlAccounts<PythSolanaReceiverProgram>["priceUpdateV2"];
+  IdlAccounts<PythSolanaReceiverProgram>["PriceUpdateV2"];
+
+type PriceUpdateAccountClient = {
+  fetchNullable: (
+    address: PublicKey,
+  ) => Promise<PriceUpdateAccount | null>;
+};
+
+function priceUpdateAccountClient(
+  program: Program<PythSolanaReceiverProgram>,
+): PriceUpdateAccountClient {
+  const accounts = program.account as unknown as Record<
+    string,
+    PriceUpdateAccountClient
+  >;
+  const client = accounts["priceUpdateV2"] ?? accounts["PriceUpdateV2"];
+  if (!client) {
+    throw new Error("PriceUpdateV2 account client is missing");
+  }
+  return client;
+}
+
 /**
  * Configuration for the PythTransactionBuilder
  * @property closeUpdateAccounts (default: true) if true, the builder will add instructions to close the price update accounts and the encoded vaa accounts to recover the rent
@@ -691,7 +712,7 @@ export class PythSolanaReceiver {
   async fetchPriceUpdateAccount(
     priceUpdateAccount: PublicKey,
   ): Promise<PriceUpdateAccount | null> {
-    return this.receiver.account.priceUpdateV2.fetchNullable(
+    return priceUpdateAccountClient(this.receiver).fetchNullable(
       priceUpdateAccount,
     );
   }
@@ -706,7 +727,7 @@ export class PythSolanaReceiver {
     shardId: number,
     priceFeedId: Buffer | string,
   ): Promise<PriceUpdateAccount | null> {
-    return this.receiver.account.priceUpdateV2.fetchNullable(
+    return priceUpdateAccountClient(this.receiver).fetchNullable(
       this.getPriceFeedAccountAddress(shardId, priceFeedId),
     );
   }
