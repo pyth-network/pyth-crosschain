@@ -53,7 +53,10 @@ use crate::{
 };
 use anyhow::{bail, Result};
 use backoff::ExponentialBackoff;
-use tokio::sync::mpsc::{self, error::TrySendError};
+use tokio::{
+    select,
+    sync::mpsc::{self, error::TrySendError},
+};
 use tracing::{error, warn};
 use ttl_cache::TtlCache;
 use url::Url;
@@ -179,8 +182,19 @@ impl HermesClient {
 
         let mut seen_updates = TtlCache::new(DEDUP_CACHE_SIZE);
 
+        // This task stops when the consumer drops the receiver returned by
+        // `start` or when every websocket connection task has finished, so it
+        // does not outlive the rest of the client.
         tokio::spawn(async move {
-            while let Some(response) = ws_connection_receiver.recv().await {
+            loop {
+                let response = select! {
+                    response = ws_connection_receiver.recv() => match response {
+                        Some(response) => response,
+                        None => break,
+                    },
+                    _ = sender.closed() => break,
+                };
+
                 let cache_key = response.cache_key();
                 if seen_updates.contains_key(&cache_key) {
                     continue;
@@ -193,10 +207,12 @@ impl HermesClient {
                         warn!("Sender channel is full, responses will be delayed");
                         if sender.send(r).await.is_err() {
                             error!("Sender channel is closed, stopping client");
+                            break;
                         }
                     }
                     Err(TrySendError::Closed(_)) => {
                         error!("Sender channel is closed, stopping client");
+                        break;
                     }
                 }
             }
