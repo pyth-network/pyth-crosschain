@@ -202,7 +202,6 @@ pub fn routes(state: ApiState) -> Router<(), Body> {
     Router::new()
         .route("/", get(index))
         .route("/live", get(live))
-        .route("/metrics", get(metrics))
         .route("/ready", get(ready))
         .route("/v1/chains", get(chain_ids))
         .route("/v1/logs", get(explorer))
@@ -211,6 +210,14 @@ pub fn routes(state: ApiState) -> Router<(), Body> {
             get(revelation),
         )
         .route("/v1/chains/configs", get(get_chain_configs))
+        .with_state(state)
+}
+
+/// Routes for the metrics server. Serve these on a separate port from `routes` so that
+/// `/metrics` is not reachable through the public API.
+pub fn metrics_routes(state: ApiState) -> Router<(), Body> {
+    Router::new()
+        .route("/metrics", get(metrics))
         .with_state(state)
 }
 
@@ -262,6 +269,12 @@ mod test {
     }
 
     async fn test_server() -> (TestServer, Arc<MockEntropyReader>, Arc<MockEntropyReader>) {
+        let (api_state, eth_read, avax_read) = test_api_state().await;
+        let app = api::routes(api_state);
+        (TestServer::new(app).unwrap(), eth_read, avax_read)
+    }
+
+    async fn test_api_state() -> (ApiState, Arc<MockEntropyReader>, Arc<MockEntropyReader>) {
         let eth_read = Arc::new(MockEntropyReader::with_requests(10, &[]));
 
         let eth_state = MonitoredHashChainState::new(
@@ -349,8 +362,7 @@ mod test {
         )
         .await;
 
-        let app = api::routes(api_state);
-        (TestServer::new(app).unwrap(), eth_read, avax_read)
+        (api_state, eth_read, avax_read)
     }
 
     async fn get_and_assert_status(
@@ -361,6 +373,21 @@ mod test {
         let response = server.get(path).await;
         response.assert_status(status);
         response
+    }
+
+    #[tokio::test]
+    async fn test_metrics_not_on_public_routes() {
+        let (server, _, _) = test_server().await;
+        get_and_assert_status(&server, "/metrics", StatusCode::NOT_FOUND).await;
+    }
+
+    #[tokio::test]
+    async fn test_metrics_routes() {
+        let (api_state, _, _) = test_api_state().await;
+        let server = TestServer::new(api::metrics_routes(api_state)).unwrap();
+        let response = get_and_assert_status(&server, "/metrics", StatusCode::OK).await;
+        assert!(response.text().contains("http_requests"));
+        get_and_assert_status(&server, "/v1/chains", StatusCode::NOT_FOUND).await;
     }
 
     #[tokio::test]
