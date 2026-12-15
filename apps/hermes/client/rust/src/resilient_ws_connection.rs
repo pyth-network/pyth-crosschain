@@ -90,7 +90,7 @@ impl HermesWSConnectionTask {
 
             let start_time = Instant::now();
             let result = {
-                let mut start_fut = self.start(response_sender.clone(), request_receiver);
+                let start_fut = self.start(response_sender.clone(), request_receiver);
                 tokio::pin!(start_fut);
                 select! {
                     result = start_fut => result,
