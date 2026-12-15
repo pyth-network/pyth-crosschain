@@ -16,6 +16,10 @@ on:
 permissions:
   contents: read
   id-token: write
+  packages: write
+env:
+  ECR_IMAGE: public.ecr.aws/pyth-network/xc-price-pusher
+  GHCR_IMAGE: ghcr.io/pyth-network/xc-price-pusher
 jobs:
   price-pusher-image:
     runs-on: ubuntu-latest
@@ -42,11 +46,21 @@ jobs:
           AWS_REGION: us-east-1
       - uses: aws-actions/amazon-ecr-login@v1
         id: ecr_login
-      - run: |
-          DOCKER_BUILDKIT=1 docker build --build-arg package="@pythnetwork/price-pusher" -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -f Dockerfile.node .
+      - name: Build image and publish to ECR Public
+        run: |
+          DOCKER_BUILDKIT=1 docker build --build-arg package="@pythnetwork/price-pusher" -t "${ECR_IMAGE}:${IMAGE_TAG}" -f Dockerfile.node .
           if [[ "${{ github.event_name }}" != "pull_request" ]]; then
-            docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+            docker push "${ECR_IMAGE}:${IMAGE_TAG}"
           fi
-        env:
-          ECR_REGISTRY: public.ecr.aws
-          ECR_REPOSITORY: pyth-network/xc-price-pusher
+      - name: Log in to GHCR
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: docker/login-action@65b78e6e13532edd9afa3aa52ac7964289d1a9c1
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish image to GHCR
+        if: ${{ github.event_name != 'pull_request' }}
+        run: |
+          docker tag "${ECR_IMAGE}:${IMAGE_TAG}" "${GHCR_IMAGE}:${IMAGE_TAG}"
+          docker push "${GHCR_IMAGE}:${IMAGE_TAG}"
