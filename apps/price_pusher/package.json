@@ -236,5 +236,5 @@
   },
   "type": "module",
   "types": "./dist/index.d.ts",
-  "version": "13.2.2"
+  "version": "13.2.3"
 }
