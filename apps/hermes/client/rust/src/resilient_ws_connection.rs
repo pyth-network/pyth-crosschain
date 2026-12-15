@@ -89,15 +89,15 @@ impl HermesWSConnectionTask {
             }
 
             let start_time = Instant::now();
-            let mut start_fut = Box::pin(self.start(
-                response_sender.clone(),
-                request_receiver,
-            ));
-            let result = select! {
-                result = start_fut.as_mut() => result,
-                _ = response_sender.closed() => {
-                    info!("No receivers for server messages remain, stopping connection task");
-                    return Ok(());
+            let result = {
+                let mut start_fut = self.start(response_sender.clone(), request_receiver);
+                tokio::pin!(start_fut);
+                select! {
+                    result = start_fut => result,
+                    _ = response_sender.closed() => {
+                        info!("No receivers for server messages remain, stopping connection task");
+                        return Ok(());
+                    }
                 }
             };
 
