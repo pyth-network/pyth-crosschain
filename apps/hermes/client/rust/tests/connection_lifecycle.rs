@@ -4,13 +4,16 @@
 //! message receiver are gone instead of reconnecting forever.
 
 use std::{
+    io,
     net::SocketAddr,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc,
     },
     time::Duration,
 };
+
+use tokio::io::AsyncReadExt;
 
 use futures_util::SinkExt;
 use pyth_hermes_client_rust::{
@@ -99,6 +102,68 @@ async fn delivers_messages_while_the_receiver_is_alive() {
         message,
         Some(HermesServerMessage::PriceUpdate { .. })
     ));
+}
+
+/// Accept TCP connections but never complete the WebSocket upgrade, so the
+/// client blocks inside the handshake until it is cancelled.
+async fn spawn_stalled_handshake_server() -> (Url, Arc<AtomicBool>, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr: SocketAddr = listener.local_addr().unwrap();
+    let peer_closed = Arc::new(AtomicBool::new(false));
+    let flag = peer_closed.clone();
+    let handle = tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let flag = flag.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 64];
+                loop {
+                    match stream.read(&mut buf).await {
+                        Ok(0) => {
+                            flag.store(true, Ordering::SeqCst);
+                            break;
+                        }
+                        Ok(_) => {}
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                        }
+                        Err(_) => {
+                            flag.store(true, Ordering::SeqCst);
+                            break;
+                        }
+                    }
+                }
+            });
+        }
+    });
+    (
+        Url::parse(&format!("ws://{addr}/ws")).unwrap(),
+        peer_closed,
+        handle,
+    )
+}
+
+#[tokio::test]
+async fn closes_stalled_handshake_when_the_client_is_dropped() {
+    let (endpoint, peer_closed, _server) = spawn_stalled_handshake_server().await;
+
+    let mut client = test_client(endpoint);
+    let receiver = client.start().await.unwrap();
+
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    drop(client);
+    drop(receiver);
+
+    assert!(
+        wait_until(
+            || peer_closed.load(Ordering::SeqCst),
+            Duration::from_secs(5)
+        )
+        .await,
+        "peer socket stayed open after the client was dropped"
+    );
 }
 
 #[tokio::test]

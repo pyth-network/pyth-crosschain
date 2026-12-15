@@ -89,7 +89,17 @@ impl HermesWSConnectionTask {
             }
 
             let start_time = Instant::now();
-            let result = self.start(response_sender.clone(), request_receiver).await;
+            let mut start_fut = Box::pin(self.start(
+                response_sender.clone(),
+                request_receiver,
+            ));
+            let result = select! {
+                result = start_fut.as_mut() => result,
+                _ = response_sender.closed() => {
+                    info!("No receivers for server messages remain, stopping connection task");
+                    return Ok(());
+                }
+            };
 
             if response_sender.is_closed() {
                 info!("No receivers for server messages remain, stopping connection task");
@@ -109,7 +119,13 @@ impl HermesWSConnectionTask {
                 match delay {
                     Some(d) => {
                         info!("WebSocket connection failed: {}. Retrying in {:?}", e, d);
-                        tokio::time::sleep(d).await;
+                        select! {
+                            _ = tokio::time::sleep(d) => {}
+                            _ = response_sender.closed() => {
+                                info!("No receivers for server messages remain, stopping connection task");
+                                return Ok(());
+                            }
+                        }
                     }
                     None => {
                         bail!(
