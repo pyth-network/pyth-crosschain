@@ -135,6 +135,8 @@ RUST_LOG=INFO cargo run -- run
 ```
 
 This command will start the webservice on `localhost:34000`.
+It also serves Prometheus metrics at `/metrics` on a separate port, `0.0.0.0:9090` by default.
+Set `METRICS_ADDR` (or `--metrics-listen-addr`) to change it. Do not expose the metrics port through a public Service or ingress.
 
 ## Nix
 
