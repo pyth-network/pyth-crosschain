@@ -125,6 +125,7 @@
   },
   "scripts": {
     "build": "ts-duality",
+    "test": "node --test src/idl/account-discriminators.test.mjs",
     "clean": "rm -rf ./dist",
     "prepublishOnly": "pnpm run build",
     "version": "pnpm run format && git add -A src"
