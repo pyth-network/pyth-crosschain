@@ -167,16 +167,24 @@ export class TransactionBuilder {
   readonly payer: PublicKey;
   readonly connection: Connection;
   readonly addressLookupTable: AddressLookupTableAccount | undefined;
+  readonly maxTransactionSize: number;
 
   /** Make a new `TransactionBuilder`. It requires a `payer` to populate the `payerKey` field and a connection to populate `recentBlockhash` in the versioned transactions. */
   constructor(
     payer: PublicKey,
     connection: Connection,
     addressLookupTable?: AddressLookupTableAccount,
+    maxTransactionSize: number = PACKET_DATA_SIZE,
   ) {
+    if (!Number.isSafeInteger(maxTransactionSize) || maxTransactionSize <= 0) {
+      throw new RangeError(
+        `maxTransactionSize must be a positive safe integer, got ${maxTransactionSize.toString()}`,
+      );
+    }
     this.payer = payer;
     this.connection = connection;
     this.addressLookupTable = addressLookupTable;
+    this.maxTransactionSize = maxTransactionSize;
   }
 
   /**
@@ -205,7 +213,7 @@ export class TransactionBuilder {
         true,
         this.addressLookupTable,
       );
-      if (sizeWithComputeUnits <= PACKET_DATA_SIZE) {
+      if (sizeWithComputeUnits <= this.maxTransactionSize) {
         this.transactionInstructions.at(-1)?.instructions.push(instruction);
         this.transactionInstructions.at(-1)?.signers.push(...signers);
         this.transactionInstructions.at(-1)!.computeUnits += computeUnits ?? 0;
@@ -270,7 +278,7 @@ export class TransactionBuilder {
             true,
             this.addressLookupTable,
           );
-          if (sizeWithInstruction > PACKET_DATA_SIZE) {
+          if (sizeWithInstruction > this.maxTransactionSize) {
             break;
           }
           instructionsToSend.push(instruction);
@@ -331,10 +339,10 @@ export class TransactionBuilder {
             [...instructionsToSend, instruction],
             false,
           );
-          if (sizeWithInstruction > PACKET_DATA_SIZE) {
+          if (sizeWithInstruction > this.maxTransactionSize) {
             if (instructionsToSend.length === 0) {
               throw new Error(
-                `An instruction is too big to be sent in a transaction (${sizeWithInstruction.toString()} > ${PACKET_DATA_SIZE.toString()} bytes)`,
+                `An instruction is too big to be sent in a transaction (${sizeWithInstruction.toString()} > ${this.maxTransactionSize.toString()} bytes)`,
               );
             }
             break;
@@ -356,10 +364,13 @@ export class TransactionBuilder {
   static batchIntoLegacyTransactions(
     instructions: TransactionInstruction[],
     priorityFeeConfig: PriorityFeeConfig,
+    maxTransactionSize: number = PACKET_DATA_SIZE,
   ): Transaction[] {
     const transactionBuilder = new TransactionBuilder(
       PublicKey.unique(),
       new Connection("http://placeholder.placeholder"),
+      undefined,
+      maxTransactionSize,
     ); // We only need wallet and connection for `VersionedTransaction` so we can put placeholders here
     for (const instruction of instructions) {
       transactionBuilder.addInstruction({ instruction, signers: [] });
@@ -380,11 +391,13 @@ export class TransactionBuilder {
     instructions: InstructionWithEphemeralSigners[],
     priorityFeeConfig: PriorityFeeConfig,
     addressLookupTable?: AddressLookupTableAccount,
+    maxTransactionSize: number = PACKET_DATA_SIZE,
   ): Promise<{ tx: VersionedTransaction; signers: Signer[] }[]> {
     const transactionBuilder = new TransactionBuilder(
       payer,
       connection,
       addressLookupTable,
+      maxTransactionSize,
     );
     transactionBuilder.addInstructions(instructions);
     return transactionBuilder.buildVersionedTransactions(priorityFeeConfig);
