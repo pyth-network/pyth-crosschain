@@ -1099,18 +1099,13 @@ export class EvmLazerContract extends Storable {
     trustedSigner: string,
     expiresAt: number,
   ): Promise<Buffer> {
-    // Executor contract is the owner of the PythLazer contract
-    const executorAddress = await this.getOwner();
-    const web3 = this.chain.getWeb3();
-    const executorContract = new web3.eth.Contract(
-      EXECUTOR_ABI,
-      executorAddress,
-    );
-    const data = executorContract.methods
-      .updateTrustedSigner(trustedSigner, expiresAt)
+    // The executor owns the PythLazer contract and calls
+    // `PythLazer.updateTrustedSigner` on it.
+    const data = this.getContract()
+      .methods.updateTrustedSigner(trustedSigner, expiresAt)
       .encodeABI();
     return this.chain.generateExecutorPayload(
-      executorAddress,
+      await this.getOwner(),
       this.address,
       data,
     );
