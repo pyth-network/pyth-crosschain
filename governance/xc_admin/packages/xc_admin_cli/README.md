@@ -23,9 +23,10 @@ Note:
 
 For `propose-token-transfer`, pass the token account owner as `--destination`.
 If the owner is a program-derived address (PDA), also pass
-`--allow-owner-off-curve`. Verify that the program controls this PDA and that
-its associated token account for the selected mint already exists. The
-proposal only transfers tokens.
+`--allow-owner-off-curve`. Verify that the intended program controls this PDA.
+With the flag set, the CLI checks the destination associated token account
+before proposing the transfer. Create the account first if it is missing.
+The CLI prints the derived address so you can verify the recipient.
 
 ### Example
 

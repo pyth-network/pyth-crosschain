@@ -46,7 +46,11 @@ import {
   MultisigVault,
   PROGRAM_AUTHORITY_ESCROW,
 } from "@pythnetwork/xc-admin-common";
-import { getAssociatedTokenAddress, getMint } from "@solana/spl-token";
+import {
+  decodeTransferInstruction,
+  getAssociatedTokenAddress,
+  getMint,
+} from "@solana/spl-token";
 import type { AccountMeta, TransactionInstruction } from "@solana/web3.js";
 import {
   Connection,
@@ -809,8 +813,14 @@ multisigCommand("propose-token-transfer", "Propose token transfer")
       destination,
       BigInt(amount) * BigInt(10) ** BigInt(mintAccount.decimals),
       options.allowOwnerOffCurve,
+      connection,
     );
 
+    const { destination: recipient } =
+      decodeTransferInstruction(proposalInstruction).keys;
+    process.stdout.write(
+      `Destination token account: ${recipient.pubkey.toBase58()}\n`,
+    );
     await vault.proposeInstructions(
       [proposalInstruction],
       cluster,
