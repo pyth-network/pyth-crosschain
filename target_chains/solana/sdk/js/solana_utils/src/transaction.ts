@@ -75,8 +75,18 @@ export type InstructionWithEphemeralSigners = {
  * The priority fee configuration for transactions
  */
 export type PriorityFeeConfig = {
-  /** This is the priority fee in micro lamports, it gets passed down to `setComputeUnitPrice`  */
+  /**
+   * Price in micro-lamports per compute unit. Legacy and V0 transactions pass
+   * this to `setComputeUnitPrice`. The V1 builder multiplies this price by each
+   * batch's requested compute-unit limit and writes the total fee to the
+   * header, rounded up to whole lamports.
+   */
   computeUnitPriceMicroLamports?: number;
+  /**
+   * For V1, use the sum of the batch's declared `computeUnits` when positive.
+   * Otherwise the limit is at least 200,000 units per instruction, capped at
+   * 1,400,000 units per batch. This limit also determines the total V1 fee.
+   */
   tightComputeBudget?: boolean;
   jitoTipLamports?: number;
 };

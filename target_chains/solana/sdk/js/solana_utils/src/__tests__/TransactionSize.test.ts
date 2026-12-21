@@ -247,6 +247,24 @@ describe("V1 batching", () => {
     );
   });
 
+  it("prices each V1 batch using its requested compute limit", async () => {
+    const input = {
+      ...defaults,
+      computeUnitPriceMicroLamports: 50_000,
+      instructions: [{ computeUnits: 12_345, instruction, signers: [] }],
+    };
+    const [{ message }] = await buildV1TransactionMessages(input);
+    const [{ message: tight }] = await buildV1TransactionMessages({
+      ...input,
+      tightComputeBudget: true,
+    });
+
+    expect(message.config?.computeUnitLimit).toBe(200_000);
+    expect(message.config?.priorityFeeLamports).toBe(10_000n);
+    expect(tight.config?.computeUnitLimit).toBe(12_345);
+    expect(tight.config?.priorityFeeLamports).toBe(618n);
+  });
+
   it("caps implicit compute and rounds the total priority fee up", async () => {
     const [{ message }] = await buildV1TransactionMessages(defaults);
     expect(message.config?.computeUnitLimit).toBe(200_000);
