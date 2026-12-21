@@ -1,5 +1,26 @@
 /* biome-ignore-all lint/style/noNonNullAssertion: pre-existing; the builder asserts on its last transaction */
 /* biome-ignore-all lint/suspicious/useAwait: pre-existing */
+
+import type {
+  Instruction,
+  TransactionMessage as KitTransactionMessage,
+  TransactionMessageWithBlockhashLifetime,
+  TransactionMessageWithFeePayer,
+  TransactionMessageWithinSizeLimit,
+  V1TransactionConfig,
+} from "@solana/kit";
+import {
+  AccountRole,
+  address,
+  appendTransactionMessageInstructions,
+  assertIsTransactionMessageWithinSizeLimit,
+  blockhash,
+  createTransactionMessage,
+  pipe,
+  setTransactionMessageConfig,
+  setTransactionMessageFeePayer,
+  setTransactionMessageLifetimeUsingBlockhash,
+} from "@solana/kit";
 import type { AnchorWallet } from "@solana/wallet-adapter-react";
 import type {
   AddressLookupTableAccount,
@@ -59,6 +80,106 @@ export type PriorityFeeConfig = {
   tightComputeBudget?: boolean;
   jitoTipLamports?: number;
 };
+
+export type V1PriorityFeeConfig = PriorityFeeConfig & {
+  /** V1 requires an explicit loaded-account data budget. */
+  loadedAccountsDataSizeLimit: number;
+};
+
+type V1Message = Extract<KitTransactionMessage, { version: 1 }> &
+  TransactionMessageWithFeePayer &
+  TransactionMessageWithBlockhashLifetime &
+  TransactionMessageWithinSizeLimit;
+
+type TransactionConfig = Required<
+  Pick<
+    V1TransactionConfig,
+    "computeUnitLimit" | "loadedAccountsDataSizeLimit" | "priorityFeeLamports"
+  >
+>;
+
+function getAccountRole(isSigner: boolean, isWritable: boolean): AccountRole {
+  if (isSigner) {
+    return isWritable
+      ? AccountRole.WRITABLE_SIGNER
+      : AccountRole.READONLY_SIGNER;
+  }
+  return isWritable ? AccountRole.WRITABLE : AccountRole.READONLY;
+}
+
+function toV1Instruction(instruction: TransactionInstruction): Instruction {
+  return {
+    accounts: instruction.keys.map(({ isSigner, isWritable, pubkey }) => ({
+      address: address(pubkey.toBase58()),
+      role: getAccountRole(isSigner, isWritable),
+    })),
+    data: new Uint8Array(instruction.data),
+    programAddress: address(instruction.programId.toBase58()),
+  };
+}
+
+function containsComputeBudgetInstruction(
+  instructions: TransactionInstruction[],
+): boolean {
+  return instructions.some((instruction) =>
+    instruction.programId.equals(ComputeBudgetProgram.programId),
+  );
+}
+
+const MAX_COMPUTE_UNITS = 1_400_000;
+
+function getV1ResourceLimits(
+  instructions: TransactionInstruction[],
+  computeUnits: number,
+  priorityFeeConfig: V1PriorityFeeConfig,
+): Omit<TransactionConfig, "priorityFeeLamports"> {
+  const computeUnitLimit =
+    priorityFeeConfig.tightComputeBudget && computeUnits > 0
+      ? computeUnits
+      : Math.max(
+          Math.min(
+            DEFAULT_COMPUTE_BUDGET_UNITS * instructions.length,
+            MAX_COMPUTE_UNITS,
+          ),
+          computeUnits,
+        );
+  const { loadedAccountsDataSizeLimit } = priorityFeeConfig;
+  if (
+    !Number.isInteger(computeUnitLimit) ||
+    computeUnitLimit < 1 ||
+    computeUnitLimit > MAX_COMPUTE_UNITS
+  ) {
+    throw new RangeError("Expected a compute-unit limit between 1 and 1400000");
+  }
+  if (
+    !Number.isInteger(loadedAccountsDataSizeLimit) ||
+    loadedAccountsDataSizeLimit < 1 ||
+    loadedAccountsDataSizeLimit > 0xff_ff_ff_ff
+  ) {
+    throw new RangeError("Expected a positive u32 loaded-account data limit");
+  }
+  return { computeUnitLimit, loadedAccountsDataSizeLimit };
+}
+
+function getV1PriorityFeeLamports(
+  computeUnitPriceMicroLamports: number,
+  computeUnitLimit: number,
+): bigint {
+  if (
+    !Number.isSafeInteger(computeUnitPriceMicroLamports) ||
+    computeUnitPriceMicroLamports < 0
+  ) {
+    throw new RangeError("Expected a non-negative integer compute-unit price");
+  }
+  const priorityFeeLamports =
+    (BigInt(computeUnitPriceMicroLamports) * BigInt(computeUnitLimit) +
+      999_999n) /
+    1_000_000n;
+  if (priorityFeeLamports > 0xffff_ffff_ffff_ffffn) {
+    throw new RangeError("Expected a u64 total priority fee");
+  }
+  return priorityFeeLamports;
+}
 
 /**
  * A default priority fee configuration. Using a priority fee is helpful even when you're not writing to hot accounts.
@@ -288,6 +409,77 @@ export class TransactionBuilder {
             ),
           ),
         };
+      },
+    );
+  }
+
+  /**
+   * Builds unsigned V1 messages with resource limits and the total priority
+   * fee in the message header. Callers sign the returned messages with their
+   * V1-capable signer flow.
+   */
+  async buildV1TransactionMessages(
+    args: V1PriorityFeeConfig,
+  ): Promise<{ message: V1Message; signers: Signer[] }[]> {
+    if (this.addressLookupTable) {
+      throw new Error(
+        "V1 transaction messages do not support address lookup tables",
+      );
+    }
+    if (
+      this.transactionInstructions.some(({ instructions }) =>
+        containsComputeBudgetInstruction(instructions),
+      )
+    ) {
+      throw new Error(
+        "V1 transaction messages use header configuration instead of ComputeBudgetProgram instructions",
+      );
+    }
+    const { blockhash: recentBlockhash, lastValidBlockHeight } =
+      await this.connection.getLatestBlockhash({ commitment: "confirmed" });
+    return this.transactionInstructions.map(
+      ({ instructions, signers, computeUnits }, index) => {
+        const instructionsToSend = [...instructions];
+        if (args.jitoTipLamports && index % JITO_BUNDLE_SIZE === 0) {
+          instructionsToSend.push(
+            buildJitoTipInstruction(this.payer, args.jitoTipLamports),
+          );
+        }
+        const limits = getV1ResourceLimits(
+          instructionsToSend,
+          computeUnits,
+          args,
+        );
+        const priorityFeeLamports = getV1PriorityFeeLamports(
+          args.computeUnitPriceMicroLamports ?? 0,
+          limits.computeUnitLimit,
+        );
+        const config: TransactionConfig = { ...limits, priorityFeeLamports };
+        const message = pipe(
+          createTransactionMessage({ version: 1 }),
+          (transactionMessage) =>
+            setTransactionMessageFeePayer(
+              address(this.payer.toBase58()),
+              transactionMessage,
+            ),
+          (transactionMessage) =>
+            setTransactionMessageLifetimeUsingBlockhash(
+              {
+                blockhash: blockhash(recentBlockhash),
+                lastValidBlockHeight: BigInt(lastValidBlockHeight),
+              },
+              transactionMessage,
+            ),
+          (transactionMessage) =>
+            appendTransactionMessageInstructions(
+              instructionsToSend.map(toV1Instruction),
+              transactionMessage,
+            ),
+          (transactionMessage) =>
+            setTransactionMessageConfig(config, transactionMessage),
+        );
+        assertIsTransactionMessageWithinSizeLimit(message);
+        return { message, signers };
       },
     );
   }

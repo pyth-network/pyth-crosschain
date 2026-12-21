@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "@coral-xyz/anchor": "^0.29.0",
+    "@solana/kit": "catalog:",
     "@solana/web3.js": "^1.90.0",
     "bs58": "^5.0.0",
     "jito-ts": "^3.0.1",
@@ -81,5 +82,5 @@
   },
   "type": "module",
   "types": "./dist/cjs/index.d.ts",
-  "version": "0.8.1"
+  "version": "0.9.0"
 }

@@ -9,4 +9,5 @@ export {
   sendAndConfirmSerializedTransaction,
   sendTransactions,
   TransactionBuilder,
+  type V1PriorityFeeConfig,
 } from "./transaction";
