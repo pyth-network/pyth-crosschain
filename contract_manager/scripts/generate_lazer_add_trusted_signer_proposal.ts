@@ -2,7 +2,8 @@
 
 /**
  * Proposes one multisig proposal that adds (or updates the expiry of) a Lazer
- * trusted signer on every Lazer contract in the store for one network.
+ * trusted signer on every Lazer contract in the store that the vault governs,
+ * on mainnet, testnet or both.
  *
  * A Lazer signing key has three on-chain forms, and each ecosystem stores one or
  * more of them:
@@ -14,6 +15,11 @@
  * printed. EVM, Sui, IOTA, Stellar and Cardano get a Wormhole governance
  * payload. Solana gets a direct instruction, signed by the vault authority,
  * which is the program's `top_authority` on mainnet.
+ *
+ * Before building actions, the script reads who governs each contract: the
+ * Wormhole emitter its executor or state accepts, or Solana's `top_authority`.
+ * A contract the vault does not govern is left out and listed at the end, since
+ * its action would fail when the proposal executes.
  */
 
 import { ECDH } from "node:crypto";
@@ -27,9 +33,11 @@ import { hideBin } from "yargs/helpers";
 
 import {
   CardanoLazerContract,
+  EvmExecutorContract,
   EvmLazerContract,
   IotaLazerContract,
   SolanaLazerContract,
+  StellarExecutorContract,
   StellarLazerContract,
   SuiLazerContract,
 } from "../src/core/contracts";
@@ -40,7 +48,7 @@ const parser = yargs(hideBin(process.argv))
   .usage(
     "Usage: $0 --expires-at <unix seconds> [--evm-signer <0x address>] " +
       "[--ed25519-signer <base58>] [--secp256k1-signer <hex33>] " +
-      "[--testnet] [--chain <id>..] [--exclude-chain <id>..] [--ops-key-path <path> | --dry-run]",
+      "[--network mainnet|testnet|all] [--chain <id>..] [--exclude-chain <id>..] [--ops-key-path <path> | --dry-run]",
   )
   .options({
     chain: {
@@ -69,6 +77,12 @@ const parser = yargs(hideBin(process.argv))
       desc: "Expiration timestamp (unix seconds) of the new signer",
       type: "number",
     },
+    network: {
+      choices: ["mainnet", "testnet", "all"] as const,
+      default: "all" as "mainnet" | "testnet" | "all",
+      desc: "Which contracts to include. Contracts the vault does not govern are left out",
+      type: "string",
+    },
     "ops-key-path": {
       desc: "Path to the ops key file that pays for the proposal. Required unless --dry-run",
       type: "string",
@@ -76,11 +90,6 @@ const parser = yargs(hideBin(process.argv))
     "secp256k1-signer": {
       desc: "33-byte compressed secp256k1 signer public key, hex without 0x. Added to Sui, IOTA and Stellar. Must match --evm-signer if both are set",
       type: "string",
-    },
-    testnet: {
-      default: false,
-      desc: "Target testnet contracts instead of mainnet. Pass the matching --vault",
-      type: "boolean",
     },
     vault: {
       default: "mainnet-beta_FVQyHcooAtThJ83XFrNnv74BcinbRH3bRmfFamAHBfuj",
@@ -157,6 +166,57 @@ function parseSigners(argv: {
 
 type LazerContract = (typeof DefaultStore.lazer_contracts)[string];
 
+/** Wormhole chain id of Solana, where the vault's emitter lives. */
+const SOLANA_WORMHOLE_CHAIN = 1;
+
+/**
+ * Who can govern the contract: `<chain>/<emitter hex>` for a contract that takes
+ * Wormhole governance, or the `top_authority` in base58 for Solana.
+ */
+async function getGovernor(contract: LazerContract): Promise<string> {
+  const emitter = (chain: number, address: string) =>
+    `${chain.toString()}/${address.replace(/^0x/, "").toLowerCase()}`;
+  if (contract instanceof EvmLazerContract) {
+    const source = await new EvmExecutorContract(
+      contract.chain,
+      await contract.getOwner(),
+    ).getGovernanceDataSource();
+    return emitter(source.emitterChain, source.emitterAddress);
+  }
+  if (contract instanceof StellarLazerContract) {
+    const config = await new StellarExecutorContract(
+      contract.chain,
+      await contract.getExecutor(),
+    ).getConfig();
+    return emitter(config.ownerEmitterChain, config.ownerEmitterAddress);
+  }
+  if (
+    contract instanceof SuiLazerContract ||
+    contract instanceof IotaLazerContract
+  ) {
+    // The two methods take their own chain's client type.
+    const info =
+      contract instanceof SuiLazerContract
+        ? await contract.chain.getStateGovernanceInfo(
+            contract.chain.getProvider(),
+            contract.stateId,
+          )
+        : await contract.chain.getStateGovernanceInfo(
+            contract.chain.getProvider(),
+            contract.stateId,
+          );
+    return emitter(info.emitterChain, info.emitterAddress);
+  }
+  if (contract instanceof CardanoLazerContract) {
+    const source = await contract.getGovernanceDataSource();
+    return emitter(source.emitterChain, source.emitterAddress);
+  }
+  if (contract instanceof SolanaLazerContract) {
+    return await contract.getTopAuthority();
+  }
+  throw new Error("unsupported contract type");
+}
+
 /**
  * Build the actions that add the signers to one contract. Returns the actions
  * and a line per action (or per skipped key form) for the log.
@@ -183,14 +243,6 @@ async function buildActions(
       notes.push(`executor payload: updateTrustedSigner(${signers.evm})`);
     }
   } else if (contract instanceof SolanaLazerContract) {
-    // The instructions only execute if the vault signs as the program's
-    // `top_authority`. Check it now rather than after the proposal passes.
-    const topAuthority = await contract.getTopAuthority();
-    if (topAuthority !== vaultAuthority.toBase58()) {
-      throw new Error(
-        `Program top_authority is ${topAuthority}, not the vault authority ${vaultAuthority.toBase58()}`,
-      );
-    }
     if (signers.ed25519 === undefined) skip("--ed25519-signer");
     else {
       actions.push({
@@ -275,10 +327,15 @@ async function main() {
   }
   const vaultAuthority = vault.getEmitter();
   console.log(`Vault ${vault.getId()}, authority ${vaultAuthority.toBase58()}`);
+  const vaultGovernors = new Set([
+    `${SOLANA_WORMHOLE_CHAIN.toString()}/${vaultAuthority.toBuffer().toString("hex")}`,
+    vaultAuthority.toBase58(),
+  ]);
 
   const contracts = Object.values(DefaultStore.lazer_contracts).filter(
     (contract) =>
-      contract.chain.isMainnet() !== argv.testnet &&
+      (argv.network === "all" ||
+        contract.chain.isMainnet() === (argv.network === "mainnet")) &&
       !excluded.has(contract.chain.getId()) &&
       (chainFilter === undefined ||
         chainFilter.includes(contract.chain.getId())),
@@ -293,9 +350,16 @@ async function main() {
 
   const actions: ProposedAction[] = [];
   const failed: string[] = [];
+  const notGoverned: string[] = [];
   for (const contract of contracts) {
     console.log(`\n${contract.getId()}`);
     try {
+      const governor = await getGovernor(contract);
+      if (!vaultGovernors.has(governor)) {
+        notGoverned.push(`${contract.getId()} (governed by ${governor})`);
+        console.log(`  skipped: governed by ${governor}, not this vault`);
+        continue;
+      }
       const built = await buildActions(
         contract,
         signers,
@@ -320,6 +384,12 @@ async function main() {
     throw new Error("No actions to propose");
   }
 
+  if (notGoverned.length > 0) {
+    console.log(
+      `\nLeft out ${notGoverned.length.toString()} contract(s) this vault does not govern:`,
+    );
+    for (const line of notGoverned) console.log(`  ${line}`);
+  }
   console.log(`\n${actions.length.toString()} action(s) in total`);
   if (argv["dry-run"]) {
     console.log("Dry run, no proposal was submitted");

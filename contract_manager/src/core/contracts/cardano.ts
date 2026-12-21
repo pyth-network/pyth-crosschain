@@ -3,6 +3,7 @@ import type {
   TrustedSigner,
 } from "@pythnetwork/pyth-lazer-cardano-js";
 import {
+  getGovernanceDataSource,
   getPythScriptHash,
   getPythState,
   getTrustedSigners,
@@ -81,6 +82,14 @@ export class CardanoLazerContract extends Storable {
   /** Hex-encoded hash of the withdraw script currently stored in the state. */
   async getWithdrawScriptHash(): Promise<string> {
     return getPythScriptHash(await this.getPythState());
+  }
+
+  /** The Wormhole emitter whose governance VAAs the contract accepts. */
+  async getGovernanceDataSource(): Promise<{
+    emitterChain: number;
+    emitterAddress: string;
+  }> {
+    return getGovernanceDataSource(await this.getPythState());
   }
 
   /**

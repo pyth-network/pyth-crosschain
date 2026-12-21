@@ -733,7 +733,18 @@ export class SuiChain extends Chain {
     if (typeof governance.seen_sequence !== "string") {
       throw new Error("Could not find 'seen_sequence' BigInt in Governance");
     }
-    return { seen_sequence: BigInt(governance.seen_sequence) };
+    // `address` is an `ExternalAddress { value: Bytes32 { data } }`.
+    const data = getStructFields(
+      getStructFields(governance.address).value,
+    ).data;
+    return {
+      emitterAddress: IotaChain.bytesFromMoveField(
+        data,
+        "Governance address",
+      ).toString("hex"),
+      emitterChain: Number(governance.chain_id),
+      seen_sequence: BigInt(governance.seen_sequence),
+    };
   }
 
   /**
@@ -1601,7 +1612,23 @@ export class IotaChain extends Chain {
     if (typeof governance.seen_sequence !== "string") {
       throw new Error("Could not find 'seen_sequence' BigInt in Governance");
     }
-    return { seen_sequence: BigInt(governance.seen_sequence) };
+    // `address` is an `ExternalAddress { value: Bytes32 { data } }`.
+    const address = IotaChain.getMoveStructFields(
+      governance.address,
+      "Governance address",
+    );
+    const bytes32 = IotaChain.getMoveStructFields(
+      address.value,
+      "Governance address value",
+    );
+    return {
+      emitterAddress: IotaChain.bytesFromMoveField(
+        bytes32.data,
+        "Governance address",
+      ).toString("hex"),
+      emitterChain: Number(governance.chain_id),
+      seen_sequence: BigInt(governance.seen_sequence),
+    };
   }
 
   private async getObjectFields(
