@@ -1415,6 +1415,16 @@ importers:
       commander:
         specifier: ^9.5.0
         version: 9.5.0
+    devDependencies:
+      '@pythnetwork/jest-config':
+        specifier: 'workspace:'
+        version: link:../../../../packages/jest-config
+      '@types/jest':
+        specifier: 'catalog:'
+        version: 29.5.14
+      jest:
+        specifier: 'catalog:'
+        version: 29.7.0(@types/node@22.14.0)(ts-node@10.9.2(@swc/core@1.15.10(@swc/helpers@0.5.23))(@types/node@22.14.0)(typescript@5.9.3))
 
   governance/xc_admin/packages/xc_admin_common:
     dependencies:

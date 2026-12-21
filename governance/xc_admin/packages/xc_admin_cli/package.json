@@ -21,6 +21,11 @@
   "dev-dependencies": {
     "ts-node": "catalog:"
   },
+  "devDependencies": {
+    "@pythnetwork/jest-config": "workspace:",
+    "@types/jest": "catalog:",
+    "jest": "catalog:"
+  },
   "engines": {
     "node": "^24.0.0"
   },
@@ -33,7 +38,11 @@
       "default": "./dist/ledger.cjs",
       "types": "./dist/ledger.d.ts"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./token_transfer": {
+      "default": "./dist/token_transfer.cjs",
+      "types": "./dist/token_transfer.d.ts"
+    }
   },
   "homepage": "https://github.com/pyth-network/pyth-crosschain",
   "license": "ISC",
@@ -47,7 +56,8 @@
   "scripts": {
     "build": "ts-duality --noEsm",
     "clean": "rm -rf ./dist",
-    "cli": "pnpm run build && node dist/index.cjs"
+    "cli": "pnpm run build && node dist/index.cjs",
+    "test:unit": "test-unit"
   },
   "type": "module",
   "types": "./dist/index.d.ts",

@@ -46,11 +46,7 @@ import {
   MultisigVault,
   PROGRAM_AUTHORITY_ESCROW,
 } from "@pythnetwork/xc-admin-common";
-import {
-  createTransferInstruction,
-  getAssociatedTokenAddress,
-  getMint,
-} from "@solana/spl-token";
+import { getAssociatedTokenAddress, getMint } from "@solana/spl-token";
 import type { AccountMeta, TransactionInstruction } from "@solana/web3.js";
 import {
   Connection,
@@ -68,6 +64,7 @@ import SquadsMesh from "@sqds/mesh";
 import { program } from "commander";
 import fs from "fs";
 import { LedgerNodeWallet } from "./ledger";
+import { buildTokenTransfer } from "./token_transfer";
 
 export async function loadHotWalletOrLedger(
   wallet: string,
@@ -778,7 +775,14 @@ multisigCommand("approve", "Approve a transaction sitting in the multisig")
 
 multisigCommand("propose-token-transfer", "Propose token transfer")
   .requiredOption("-a, --amount <number>", "amount in dollars")
-  .requiredOption("-d, --destination <pubkey>", "destination address")
+  .requiredOption(
+    "-d, --destination <pubkey>",
+    "destination token account owner",
+  )
+  .option(
+    "--allow-owner-off-curve",
+    "allow a PDA to own the destination associated token account",
+  )
   .option(
     "-m --mint <pubkey>",
     "mint to transfer",
@@ -799,23 +803,13 @@ multisigCommand("propose-token-transfer", "Propose token transfer")
       undefined,
       TOKEN_PROGRAM_ID,
     );
-    const sourceTokenAccount = await getAssociatedTokenAddress(
+    const proposalInstruction = await buildTokenTransfer(
       mint,
       await vault.getVaultAuthorityPDA(cluster),
-      true,
-    );
-    const destinationTokenAccount = await getAssociatedTokenAddress(
-      mint,
       destination,
+      BigInt(amount) * BigInt(10) ** BigInt(mintAccount.decimals),
+      options.allowOwnerOffCurve,
     );
-
-    const proposalInstruction: TransactionInstruction =
-      createTransferInstruction(
-        sourceTokenAccount,
-        destinationTokenAccount,
-        await vault.getVaultAuthorityPDA(cluster),
-        BigInt(amount) * BigInt(10) ** BigInt(mintAccount.decimals),
-      );
 
     await vault.proposeInstructions(
       [proposalInstruction],

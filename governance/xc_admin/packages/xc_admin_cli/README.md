@@ -21,6 +21,12 @@ Note:
 - When using with Ledger, please enable [blind signing](https://www.ledger.com/academy/enable-blind-signing-why-when-and-how-to-stay-safe) in the Solana app settings. TLDR: When you enable blind signing, you enable your device to approve a smart contract transaction, even though it hasn’t been able to display full contract data to you. In other words, you’re agreeing to trust, instead of verify, the transaction. You still have to manually approve each transactions.
 - Information about ledger derivation can be found [here](https://github.com/LedgerHQ/ledger-live-common/blob/master/docs/derivation.md).
 
+For `propose-token-transfer`, pass the token account owner as `--destination`.
+If the owner is a program-derived address (PDA), also pass
+`--allow-owner-off-curve`. Verify that the program controls this PDA and that
+its associated token account for the selected mint already exists. The
+proposal only transfers tokens.
+
 ### Example
 
 To activate a transaction:
