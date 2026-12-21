@@ -141,6 +141,9 @@ function parseSigners(argv: {
       );
     }
     signers.secp256k1 = key;
+    // The secp256k1 key implies the EVM address, so EVM chains and the Solana
+    // ECDSA set get the signer without --evm-signer.
+    signers.evm ??= derived;
   }
   if (
     signers.evm === undefined &&
@@ -180,6 +183,14 @@ async function buildActions(
       notes.push(`executor payload: updateTrustedSigner(${signers.evm})`);
     }
   } else if (contract instanceof SolanaLazerContract) {
+    // The instructions only execute if the vault signs as the program's
+    // `top_authority`. Check it now rather than after the proposal passes.
+    const topAuthority = await contract.getTopAuthority();
+    if (topAuthority !== vaultAuthority.toBase58()) {
+      throw new Error(
+        `Program top_authority is ${topAuthority}, not the vault authority ${vaultAuthority.toBase58()}`,
+      );
+    }
     if (signers.ed25519 === undefined) skip("--ed25519-signer");
     else {
       actions.push({
