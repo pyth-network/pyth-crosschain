@@ -91,21 +91,35 @@ export function getSizeOfTransaction(
   instructions: TransactionInstruction[],
   versionedTransaction = true,
   addressLookupTable?: AddressLookupTableAccount,
+  payer?: PublicKey,
 ): number {
   const programs = new Set<string>();
   const signers = new Set<string>();
-  let accounts = new Set<string>();
+  const accounts = new Set<string>();
+  const writable = new Set<string>();
 
   instructions.map((ix) => {
     programs.add(ix.programId.toBase58());
     accounts.add(ix.programId.toBase58());
     ix.keys.map((key) => {
+      if (versionedTransaction && addressLookupTable && key.isWritable) {
+        writable.add(key.pubkey.toBase58());
+      }
       if (key.isSigner) {
         signers.add(key.pubkey.toBase58());
       }
       accounts.add(key.pubkey.toBase58());
     });
   });
+
+  // The payer is always a writable signer in a compiled transaction, even if
+  // no instruction refers to it. Include it here so batching observes the
+  // same wire limit as the transaction builders.
+  if (payer) {
+    const payerAddress = payer.toBase58();
+    accounts.add(payerAddress);
+    signers.add(payerAddress);
+  }
 
   const instruction_sizes: number = instructions
     .map(
@@ -118,17 +132,30 @@ export function getSizeOfTransaction(
     )
     .reduce((a, b) => a + b, 0);
 
-  let numberOfAddressLookups = 0;
-  if (addressLookupTable) {
-    const lookupTableAddresses = new Set(
-      addressLookupTable.state.addresses.map((address) => address.toBase58()),
-    );
-    const totalNumberOfAccounts = accounts.size;
-    accounts = new Set(
-      [...accounts].filter((account) => !lookupTableAddresses.has(account)),
-    );
-    accounts = new Set([...accounts, ...programs, ...signers]);
-    numberOfAddressLookups = totalNumberOfAccounts - accounts.size; // This number is equal to the number of accounts that are in the lookup table and are neither signers nor programs
+  let lookupSize = 0;
+  if (versionedTransaction && addressLookupTable) {
+    let writableCount = 0;
+    let readonlyCount = 0;
+    for (const address of addressLookupTable.state.addresses) {
+      const key = address.toBase58();
+      if (programs.has(key) || signers.has(key) || !accounts.delete(key)) {
+        continue;
+      }
+      if (writable.has(key)) {
+        writableCount++;
+      } else {
+        readonlyCount++;
+      }
+    }
+    // web3.js omits a table when there are no eligible accounts to load.
+    if (writableCount + readonlyCount > 0) {
+      lookupSize =
+        32 +
+        getSizeOfCompressedU16(writableCount) +
+        writableCount +
+        getSizeOfCompressedU16(readonlyCount) +
+        readonlyCount;
+    }
   }
 
   return (
@@ -140,10 +167,7 @@ export function getSizeOfTransaction(
     32 + // recent blockhash
     getSizeOfCompressedU16(instructions.length) +
     instruction_sizes + // array of instructions
-    (versionedTransaction ? 1 + getSizeOfCompressedU16(0) : 0) + // transaction version and number of address lookup tables
-    (versionedTransaction && addressLookupTable ? 32 : 0) + // address lookup table address (we only support 1 address lookup table)
-    (versionedTransaction && addressLookupTable ? 2 : 0) + // number of address lookup indexes
-    numberOfAddressLookups // address lookup indexes
+    (versionedTransaction ? 2 + lookupSize : 0) // version and compact count of zero or one lookup tables
   );
 }
 
@@ -176,9 +200,13 @@ export class TransactionBuilder {
     addressLookupTable?: AddressLookupTableAccount,
     maxTransactionSize: number = PACKET_DATA_SIZE,
   ) {
-    if (!Number.isSafeInteger(maxTransactionSize) || maxTransactionSize <= 0) {
+    if (
+      !Number.isSafeInteger(maxTransactionSize) ||
+      maxTransactionSize <= 0 ||
+      maxTransactionSize > PACKET_DATA_SIZE
+    ) {
       throw new RangeError(
-        `maxTransactionSize must be a positive safe integer, got ${maxTransactionSize.toString()}`,
+        `maxTransactionSize must be a positive safe integer no larger than ${PACKET_DATA_SIZE.toString()}, got ${maxTransactionSize.toString()}`,
       );
     }
     this.payer = payer;
@@ -192,38 +220,44 @@ export class TransactionBuilder {
    */
   addInstruction(args: InstructionWithEphemeralSigners) {
     const { instruction, signers, computeUnits } = args;
-    if (this.transactionInstructions.length === 0) {
-      this.transactionInstructions.push({
-        computeUnits: computeUnits ?? 0,
-        instructions: [instruction],
-        signers: signers,
-      });
-    } else {
-      const sizeWithComputeUnits = getSizeOfTransaction(
+    const getSizeWithOverhead = (
+      instructions: TransactionInstruction[],
+      batchIndex: number,
+    ) =>
+      getSizeOfTransaction(
         [
-          ...(this.transactionInstructions.at(-1)?.instructions ?? []),
-          instruction,
-          this.transactionInstructions.length % JITO_BUNDLE_SIZE === 0 // This transaction may be the first of a Jito bundle, so we leave room for a Jito tip transfer.
-            ? buildJitoTipInstruction(this.payer, 1)
-            : ComputeBudgetProgram.setComputeUnitPrice({
-                microLamports: 1,
-              }),
+          ...instructions,
+          ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1 }),
           ComputeBudgetProgram.setComputeUnitLimit({ units: 1 }),
+          ...(batchIndex % JITO_BUNDLE_SIZE === 0
+            ? [buildJitoTipInstruction(this.payer, 1)]
+            : []),
         ],
         true,
         this.addressLookupTable,
+        this.payer,
       );
-      if (sizeWithComputeUnits <= this.maxTransactionSize) {
-        this.transactionInstructions.at(-1)?.instructions.push(instruction);
-        this.transactionInstructions.at(-1)?.signers.push(...signers);
-        this.transactionInstructions.at(-1)!.computeUnits += computeUnits ?? 0;
-      } else
-        this.transactionInstructions.push({
-          computeUnits: computeUnits ?? 0,
-          instructions: [instruction],
-          signers: signers,
-        });
+    const lastTransaction = this.transactionInstructions.at(-1);
+    if (
+      lastTransaction &&
+      getSizeWithOverhead(
+        [...lastTransaction.instructions, instruction],
+        this.transactionInstructions.length - 1,
+      ) <= this.maxTransactionSize
+    ) {
+      lastTransaction.instructions.push(instruction);
+      lastTransaction.signers.push(...signers);
+      lastTransaction.computeUnits += computeUnits ?? 0;
+      return;
     }
+
+    // A single instruction may fit without optional fees. Check the exact
+    // transaction once its format and fee configuration are known.
+    this.transactionInstructions.push({
+      computeUnits: computeUnits ?? 0,
+      instructions: [instruction],
+      signers: [...signers],
+    });
   }
 
   /**
@@ -235,6 +269,47 @@ export class TransactionBuilder {
     }
   }
 
+  private getInstructionsForBuild(
+    batch: TransactionBuilder["transactionInstructions"][number],
+    index: number,
+    args: PriorityFeeConfig,
+    versioned: boolean,
+  ): TransactionInstruction[] {
+    const { instructions, computeUnits } = batch;
+    const result: TransactionInstruction[] = [...instructions];
+    if (
+      computeUnits > DEFAULT_COMPUTE_BUDGET_UNITS * instructions.length ||
+      args.tightComputeBudget
+    ) {
+      result.push(
+        ComputeBudgetProgram.setComputeUnitLimit({ units: computeUnits }),
+      );
+    }
+    if (args.computeUnitPriceMicroLamports) {
+      result.push(
+        ComputeBudgetProgram.setComputeUnitPrice({
+          microLamports: args.computeUnitPriceMicroLamports,
+        }),
+      );
+    }
+    if (args.jitoTipLamports && index % JITO_BUNDLE_SIZE === 0) {
+      result.push(buildJitoTipInstruction(this.payer, args.jitoTipLamports));
+    }
+
+    const size = getSizeOfTransaction(
+      result,
+      versioned,
+      this.addressLookupTable,
+      this.payer,
+    );
+    if (size > this.maxTransactionSize) {
+      throw new Error(
+        `Transaction with requested fees and compute budget does not fit (${size.toString()} > ${this.maxTransactionSize.toString()} bytes)`,
+      );
+    }
+    return result;
+  }
+
   /**
    * Returns all the added instructions batched into versioned transactions, plus for each transaction the ephemeral signers that need to sign it
    */
@@ -244,60 +319,26 @@ export class TransactionBuilder {
     const { blockhash } = await this.connection.getLatestBlockhash({
       commitment: "confirmed",
     });
-    return this.transactionInstructions.map(
-      ({ instructions, signers, computeUnits }, index) => {
-        const instructionsWithComputeBudget: TransactionInstruction[] = [
-          ...instructions,
-        ];
-        if (
-          computeUnits > DEFAULT_COMPUTE_BUDGET_UNITS * instructions.length ||
-          args.tightComputeBudget
-        ) {
-          instructionsWithComputeBudget.push(
-            ComputeBudgetProgram.setComputeUnitLimit({ units: computeUnits }),
-          );
-        }
-        if (args.computeUnitPriceMicroLamports) {
-          instructionsWithComputeBudget.push(
-            ComputeBudgetProgram.setComputeUnitPrice({
-              microLamports: args.computeUnitPriceMicroLamports,
-            }),
-          );
-        }
-        if (args.jitoTipLamports && index % JITO_BUNDLE_SIZE === 0) {
-          instructionsWithComputeBudget.push(
-            buildJitoTipInstruction(this.payer, args.jitoTipLamports),
-          );
-        }
-
-        // This handles an edge case where a single instruction is too big and therefore needs to be by itself without any compute budget instructions or jito tips
-        const instructionsToSend: TransactionInstruction[] = [];
-        for (const instruction of instructionsWithComputeBudget) {
-          const sizeWithInstruction = getSizeOfTransaction(
-            [...instructionsToSend, instruction],
-            true,
-            this.addressLookupTable,
-          );
-          if (sizeWithInstruction > this.maxTransactionSize) {
-            break;
-          }
-          instructionsToSend.push(instruction);
-        }
-
-        return {
-          signers: signers,
-          tx: new VersionedTransaction(
-            new TransactionMessage({
-              instructions: instructionsToSend,
-              payerKey: this.payer,
-              recentBlockhash: blockhash,
-            }).compileToV0Message(
-              this.addressLookupTable ? [this.addressLookupTable] : [],
-            ),
+    return this.transactionInstructions.map((batch, index) => {
+      const instructionsToSend = this.getInstructionsForBuild(
+        batch,
+        index,
+        args,
+        true,
+      );
+      return {
+        signers: batch.signers,
+        tx: new VersionedTransaction(
+          new TransactionMessage({
+            instructions: instructionsToSend,
+            payerKey: this.payer,
+            recentBlockhash: blockhash,
+          }).compileToV0Message(
+            this.addressLookupTable ? [this.addressLookupTable] : [],
           ),
-        };
-      },
-    );
+        ),
+      };
+    });
   }
 
   /**
@@ -306,56 +347,18 @@ export class TransactionBuilder {
   buildLegacyTransactions(
     args: PriorityFeeConfig,
   ): { tx: Transaction; signers: Signer[] }[] {
-    return this.transactionInstructions.map(
-      ({ instructions, signers, computeUnits }, index) => {
-        const instructionsWithComputeBudget: TransactionInstruction[] = [
-          ...instructions,
-        ];
-        if (
-          computeUnits > DEFAULT_COMPUTE_BUDGET_UNITS * instructions.length ||
-          args.tightComputeBudget
-        ) {
-          instructionsWithComputeBudget.push(
-            ComputeBudgetProgram.setComputeUnitLimit({ units: computeUnits }),
-          );
-        }
-        if (args.computeUnitPriceMicroLamports) {
-          instructionsWithComputeBudget.push(
-            ComputeBudgetProgram.setComputeUnitPrice({
-              microLamports: args.computeUnitPriceMicroLamports,
-            }),
-          );
-        }
-        if (args.jitoTipLamports && index % JITO_BUNDLE_SIZE === 0) {
-          instructionsWithComputeBudget.push(
-            buildJitoTipInstruction(this.payer, args.jitoTipLamports),
-          );
-        }
-
-        // This handles an edge case where a single instruction is too big and therefore needs to be by itself without any compute budget instructions or jito tips
-        const instructionsToSend: TransactionInstruction[] = [];
-        for (const instruction of instructionsWithComputeBudget) {
-          const sizeWithInstruction = getSizeOfTransaction(
-            [...instructionsToSend, instruction],
-            false,
-          );
-          if (sizeWithInstruction > this.maxTransactionSize) {
-            if (instructionsToSend.length === 0) {
-              throw new Error(
-                `An instruction is too big to be sent in a transaction (${sizeWithInstruction.toString()} > ${this.maxTransactionSize.toString()} bytes)`,
-              );
-            }
-            break;
-          }
-          instructionsToSend.push(instruction);
-        }
-
-        return {
-          signers: signers,
-          tx: new Transaction().add(...instructionsToSend),
-        };
-      },
-    );
+    return this.transactionInstructions.map((batch, index) => {
+      const instructionsToSend = this.getInstructionsForBuild(
+        batch,
+        index,
+        args,
+        false,
+      );
+      return {
+        signers: batch.signers,
+        tx: new Transaction().add(...instructionsToSend),
+      };
+    });
   }
 
   /**

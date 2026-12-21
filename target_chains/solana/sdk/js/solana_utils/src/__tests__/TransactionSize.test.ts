@@ -17,14 +17,14 @@ import {
 
 import { getSizeOfCompressedU16, getSizeOfTransaction } from "..";
 
-it("Unit test compressed u16 size", async () => {
+it("Unit test compressed u16 size", () => {
   expect(getSizeOfCompressedU16(127)).toBe(1);
   expect(getSizeOfCompressedU16(128)).toBe(2);
   expect(getSizeOfCompressedU16(16_383)).toBe(2);
   expect(getSizeOfCompressedU16(16_384)).toBe(3);
 });
 
-it("Unit test for getSizeOfTransaction", async () => {
+it("Unit test for getSizeOfTransaction", () => {
   jest.setTimeout(60_000);
 
   const payer = new Keypair();
@@ -75,7 +75,7 @@ it("Unit test for getSizeOfTransaction", async () => {
   transaction.recentBlockhash = "GqdFtdM7zzWw33YyHtBNwPhyBsdYKcfm9gT47bWnbHvs"; // Mock blockhash from devnet
   transaction.feePayer = payer.publicKey;
   expect(transaction.serialize({ requireAllSignatures: false })).toHaveLength(
-    getSizeOfTransaction(ixsToSend, false),
+    getSizeOfTransaction(ixsToSend, false, undefined, payer.publicKey),
   );
 
   const versionedTransaction = new VersionedTransaction(
@@ -86,7 +86,7 @@ it("Unit test for getSizeOfTransaction", async () => {
     }).compileToV0Message(),
   );
   expect(versionedTransaction.serialize()).toHaveLength(
-    getSizeOfTransaction(ixsToSend),
+    getSizeOfTransaction(ixsToSend, true, undefined, payer.publicKey),
   );
 
   const addressLookupTable: AddressLookupTableAccount =
@@ -96,15 +96,27 @@ it("Unit test for getSizeOfTransaction", async () => {
         addresses: [
           SystemProgram.programId,
           ComputeBudgetProgram.programId,
-          ...ixsToSend[0]!.keys.map((key) => key.pubkey),
-          ...ixsToSend[1]!.keys.map((key) => key.pubkey),
-          ...ixsToSend[2]!.keys.map((key) => key.pubkey),
+          ...ixsToSend.flatMap((ix) => ix.keys.map((key) => key.pubkey)),
         ],
         deactivationSlot: BigInt(0),
         lastExtendedSlot: 0,
         lastExtendedSlotStartIndex: 0,
       },
     });
+
+  expect(
+    getSizeOfTransaction(ixsToSend, false, addressLookupTable, payer.publicKey),
+  ).toBe(transaction.serialize({ requireAllSignatures: false }).length);
+  expect(
+    getSizeOfTransaction(
+      ixsToSend.slice(-1),
+      true,
+      addressLookupTable,
+      payer.publicKey,
+    ),
+  ).toBe(
+    getSizeOfTransaction(ixsToSend.slice(-1), true, undefined, payer.publicKey),
+  );
 
   const versionedTransactionWithAlt = new VersionedTransaction(
     new TransactionMessage({
@@ -115,6 +127,6 @@ it("Unit test for getSizeOfTransaction", async () => {
   );
 
   expect(versionedTransactionWithAlt.serialize()).toHaveLength(
-    getSizeOfTransaction(ixsToSend, true, addressLookupTable),
+    getSizeOfTransaction(ixsToSend, true, addressLookupTable, payer.publicKey),
   );
 });
