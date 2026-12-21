@@ -20,7 +20,7 @@ import { ECDH } from "node:crypto";
 
 import type { ProposedAction } from "@pythnetwork/xc-admin-common";
 import { PublicKey } from "@solana/web3.js";
-import { getAddress } from "viem";
+import { getAddress, isAddress } from "viem";
 import { publicKeyToAddress } from "viem/accounts";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
@@ -114,7 +114,13 @@ function parseSigners(argv: {
 }): Signers {
   const signers: Signers = {};
   if (argv["evm-signer"] !== undefined) {
-    // getAddress rejects malformed addresses and bad checksums.
+    // Strict isAddress rejects a mixed-case address with a bad checksum, which
+    // getAddress alone would silently re-checksum.
+    if (!isAddress(argv["evm-signer"])) {
+      throw new Error(
+        `--evm-signer ${argv["evm-signer"]} is not a valid address (bad format or checksum)`,
+      );
+    }
     signers.evm = getAddress(argv["evm-signer"]);
   }
   if (argv["ed25519-signer"] !== undefined) {
