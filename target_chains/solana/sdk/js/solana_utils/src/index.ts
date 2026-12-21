@@ -1,5 +1,6 @@
 export { sendTransactionsJito } from "./jito";
 export {
+  buildV1TransactionMessages,
   DEFAULT_PRIORITY_FEE_CONFIG,
   getSizeOfCompressedU16,
   getSizeOfTransaction,

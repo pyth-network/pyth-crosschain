@@ -118,14 +118,9 @@ function toV1Instruction(instruction: TransactionInstruction): Instruction {
   };
 }
 
-function containsComputeBudgetInstruction(
-  instructions: TransactionInstruction[],
-): boolean {
-  return instructions.some((instruction) =>
-    instruction.programId.equals(ComputeBudgetProgram.programId),
-  );
-}
-
+// Kit 8.5 enforces this instruction count even for small V1 messages.
+const MAX_V1_INSTRUCTIONS = 64;
+const MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES = 64 * 1024 * 1024;
 const MAX_COMPUTE_UNITS = 1_400_000;
 
 function getV1ResourceLimits(
@@ -154,9 +149,11 @@ function getV1ResourceLimits(
   if (
     !Number.isInteger(loadedAccountsDataSizeLimit) ||
     loadedAccountsDataSizeLimit < 1 ||
-    loadedAccountsDataSizeLimit > 0xff_ff_ff_ff
+    loadedAccountsDataSizeLimit > MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES
   ) {
-    throw new RangeError("Expected a positive u32 loaded-account data limit");
+    throw new RangeError(
+      "Expected a positive loaded-account data limit up to 64 MiB",
+    );
   }
   return { computeUnitLimit, loadedAccountsDataSizeLimit };
 }
@@ -273,6 +270,112 @@ export function getSizeOfTransaction(
  */
 export function getSizeOfCompressedU16(n: number) {
   return 1 + Number(n >= 128) + Number(n >= 16_384);
+}
+
+/**
+ * Builds unsigned native V1 messages from a complete, ordered instruction list.
+ * Include any account closures after the instructions that consume the updates.
+ * This standalone path does not inherit or bypass receiver-specific build hooks.
+ * Accounts are inlined and the caller supplies the V1 signing flow.
+ *
+ * The total priority fee for each batch is the micro-lamport price multiplied
+ * by its requested compute limit, rounded up to lamports. Without a tight
+ * budget, the estimate reserves at least 200k units per instruction up to 1.4M.
+ */
+export async function buildV1TransactionMessages({
+  connection,
+  instructions: inputs,
+  payer,
+  ...args
+}: V1PriorityFeeConfig & {
+  connection: Connection;
+  instructions: readonly InstructionWithEphemeralSigners[];
+  payer: PublicKey;
+}): Promise<{ message: V1Message; signers: Signer[] }[]> {
+  const batches: {
+    computeUnits: number;
+    instructions: TransactionInstruction[];
+    signers: Signer[];
+    tip: TransactionInstruction | undefined;
+  }[] = [];
+  for (const { instruction, signers, computeUnits = 0 } of inputs) {
+    if (instruction.programId.equals(ComputeBudgetProgram.programId)) {
+      throw new Error(
+        "V1 transaction messages use header configuration instead of ComputeBudgetProgram instructions",
+      );
+    }
+    if (
+      !Number.isSafeInteger(computeUnits) ||
+      computeUnits < 0 ||
+      computeUnits > MAX_COMPUTE_UNITS
+    ) {
+      throw new RangeError("Invalid compute-unit limit for instruction");
+    }
+    const last = batches.at(-1);
+    // Keep the existing conservative packet budget. Reserve space for the
+    // native header and count the actual tip in both size and instruction limits.
+    if (
+      !last ||
+      last.instructions.length >= MAX_V1_INSTRUCTIONS - (last.tip ? 1 : 0) ||
+      last.computeUnits + computeUnits > MAX_COMPUTE_UNITS ||
+      getSizeOfTransaction([
+        ...last.instructions,
+        instruction,
+        ...(last.tip ? [last.tip] : []),
+      ]) > PACKET_DATA_SIZE_WITH_ROOM_FOR_COMPUTE_BUDGET
+    ) {
+      batches.push({
+        computeUnits,
+        instructions: [instruction],
+        signers: [...signers],
+        tip:
+          args.jitoTipLamports && batches.length % JITO_BUNDLE_SIZE === 0
+            ? buildJitoTipInstruction(payer, args.jitoTipLamports)
+            : undefined,
+      });
+    } else {
+      last.instructions.push(instruction);
+      last.signers.push(...signers);
+      last.computeUnits += computeUnits;
+    }
+  }
+  if (batches.length === 0) return [];
+  const { blockhash: recentBlockhash, lastValidBlockHeight } =
+    await connection.getLatestBlockhash({ commitment: "confirmed" });
+  return batches.map(({ instructions, signers, computeUnits, tip }) => {
+    const instructionsToSend = tip ? [...instructions, tip] : instructions;
+    const limits = getV1ResourceLimits(instructionsToSend, computeUnits, args);
+    const priorityFeeLamports = getV1PriorityFeeLamports(
+      args.computeUnitPriceMicroLamports ?? 0,
+      limits.computeUnitLimit,
+    );
+    const config: TransactionConfig = { ...limits, priorityFeeLamports };
+    const message = pipe(
+      createTransactionMessage({ version: 1 }),
+      (transactionMessage) =>
+        setTransactionMessageFeePayer(
+          address(payer.toBase58()),
+          transactionMessage,
+        ),
+      (transactionMessage) =>
+        setTransactionMessageLifetimeUsingBlockhash(
+          {
+            blockhash: blockhash(recentBlockhash),
+            lastValidBlockHeight: BigInt(lastValidBlockHeight),
+          },
+          transactionMessage,
+        ),
+      (transactionMessage) =>
+        appendTransactionMessageInstructions(
+          instructionsToSend.map(toV1Instruction),
+          transactionMessage,
+        ),
+      (transactionMessage) =>
+        setTransactionMessageConfig(config, transactionMessage),
+    );
+    assertIsTransactionMessageWithinSizeLimit(message);
+    return { message, signers };
+  });
 }
 
 /**
@@ -409,77 +512,6 @@ export class TransactionBuilder {
             ),
           ),
         };
-      },
-    );
-  }
-
-  /**
-   * Builds unsigned V1 messages with resource limits and the total priority
-   * fee in the message header. Callers sign the returned messages with their
-   * V1-capable signer flow.
-   */
-  async buildV1TransactionMessages(
-    args: V1PriorityFeeConfig,
-  ): Promise<{ message: V1Message; signers: Signer[] }[]> {
-    if (this.addressLookupTable) {
-      throw new Error(
-        "V1 transaction messages do not support address lookup tables",
-      );
-    }
-    if (
-      this.transactionInstructions.some(({ instructions }) =>
-        containsComputeBudgetInstruction(instructions),
-      )
-    ) {
-      throw new Error(
-        "V1 transaction messages use header configuration instead of ComputeBudgetProgram instructions",
-      );
-    }
-    const { blockhash: recentBlockhash, lastValidBlockHeight } =
-      await this.connection.getLatestBlockhash({ commitment: "confirmed" });
-    return this.transactionInstructions.map(
-      ({ instructions, signers, computeUnits }, index) => {
-        const instructionsToSend = [...instructions];
-        if (args.jitoTipLamports && index % JITO_BUNDLE_SIZE === 0) {
-          instructionsToSend.push(
-            buildJitoTipInstruction(this.payer, args.jitoTipLamports),
-          );
-        }
-        const limits = getV1ResourceLimits(
-          instructionsToSend,
-          computeUnits,
-          args,
-        );
-        const priorityFeeLamports = getV1PriorityFeeLamports(
-          args.computeUnitPriceMicroLamports ?? 0,
-          limits.computeUnitLimit,
-        );
-        const config: TransactionConfig = { ...limits, priorityFeeLamports };
-        const message = pipe(
-          createTransactionMessage({ version: 1 }),
-          (transactionMessage) =>
-            setTransactionMessageFeePayer(
-              address(this.payer.toBase58()),
-              transactionMessage,
-            ),
-          (transactionMessage) =>
-            setTransactionMessageLifetimeUsingBlockhash(
-              {
-                blockhash: blockhash(recentBlockhash),
-                lastValidBlockHeight: BigInt(lastValidBlockHeight),
-              },
-              transactionMessage,
-            ),
-          (transactionMessage) =>
-            appendTransactionMessageInstructions(
-              instructionsToSend.map(toV1Instruction),
-              transactionMessage,
-            ),
-          (transactionMessage) =>
-            setTransactionMessageConfig(config, transactionMessage),
-        );
-        assertIsTransactionMessageWithinSizeLimit(message);
-        return { message, signers };
       },
     );
   }

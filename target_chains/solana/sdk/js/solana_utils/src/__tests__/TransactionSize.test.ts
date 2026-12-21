@@ -21,6 +21,7 @@ import {
 } from "@solana/web3.js";
 
 import {
+  buildV1TransactionMessages,
   getSizeOfCompressedU16,
   getSizeOfTransaction,
   TransactionBuilder,
@@ -144,16 +145,12 @@ it("builds an unsigned V1 message with header resource limits", async () => {
       lastValidBlockHeight: 42,
     }),
   } as unknown as Connection;
-  const builder = new TransactionBuilder(payer.publicKey, connection);
-  builder.addInstruction({
-    computeUnits: 300_000,
-    instruction,
-    signers: [signer],
-  });
-
-  const [{ message, signers }] = await builder.buildV1TransactionMessages({
+  const [{ message, signers }] = await buildV1TransactionMessages({
     computeUnitPriceMicroLamports: 50_000,
+    connection,
+    instructions: [{ computeUnits: 300_000, instruction, signers: [signer] }],
     loadedAccountsDataSizeLimit: 4_000_000,
+    payer: payer.publicKey,
   });
   const decoded = decompileTransactionMessage(
     getCompiledTransactionMessageDecoder().decode(
@@ -175,82 +172,130 @@ it("builds an unsigned V1 message with header resource limits", async () => {
   expect(signers).toEqual([signer]);
 });
 
-it("uses V1's required default limit and rejects unsupported lookup tables", async () => {
-  const payer = new Keypair();
+describe("V1 batching", () => {
+  const payer = new Keypair().publicKey;
   const instruction = new TransactionInstruction({
     data: Buffer.alloc(0),
     keys: [],
     programId: PublicKey.unique(),
   });
-  const connection = {
-    getLatestBlockhash: async () => ({
-      blockhash: "GqdFtdM7zzWw33YyHtBNwPhyBsdYKcfm9gT47bWnbHvs",
-      lastValidBlockHeight: 42,
-    }),
-  } as unknown as Connection;
-  const builder = new TransactionBuilder(payer.publicKey, connection);
-  builder.addInstruction({ instruction, signers: [] });
-
-  const [{ message }] = await builder.buildV1TransactionMessages({
+  const defaults = {
+    connection: {
+      getLatestBlockhash: async () => ({
+        blockhash: "GqdFtdM7zzWw33YyHtBNwPhyBsdYKcfm9gT47bWnbHvs",
+        lastValidBlockHeight: 42,
+      }),
+    } as unknown as Connection,
+    instructions: [{ instruction, signers: [] }],
     loadedAccountsDataSizeLimit: 1,
-  });
-  expect(message.config?.computeUnitLimit).toBe(200_000);
+    payer,
+  };
 
-  // The implicit 200k per instruction is capped at the transaction limit.
-  const batch = new TransactionBuilder(payer.publicKey, connection);
-  for (let i = 0; i < 8; i++) {
-    batch.addInstruction({ instruction, signers: [] });
-  }
-  const [{ message: capped }] = await batch.buildV1TransactionMessages({
-    computeUnitPriceMicroLamports: 1,
-    loadedAccountsDataSizeLimit: 1,
+  it("keeps receiver subclasses from inheriting a build path that skips cleanup", () => {
+    expect(TransactionBuilder.prototype).not.toHaveProperty(
+      "buildV1TransactionMessages",
+    );
   });
-  expect(capped.config?.computeUnitLimit).toBe(1_400_000);
-  expect(capped.config?.priorityFeeLamports).toBe(2n);
 
-  const withLookupTable = new TransactionBuilder(
-    payer.publicKey,
-    connection,
-    new AddressLookupTableAccount({
-      key: PublicKey.unique(),
-      state: {
-        addresses: [],
-        deactivationSlot: BigInt(0),
-        lastExtendedSlot: 0,
-        lastExtendedSlotStartIndex: 0,
-      },
-    }),
-  );
-  await expect(
-    withLookupTable.buildV1TransactionMessages({
-      loadedAccountsDataSizeLimit: 1,
-    }),
-  ).rejects.toThrow("address lookup tables");
-
-  const excessiveCompute = new TransactionBuilder(payer.publicKey, connection);
-  excessiveCompute.addInstruction({
-    computeUnits: 1_400_001,
-    instruction,
-    signers: [],
+  it("reserves a slot for a Jito tip and keeps signers with their batch", async () => {
+    const signer = new Keypair();
+    const last = new TransactionInstruction({
+      data: Buffer.of(42),
+      keys: [{ isSigner: true, isWritable: false, pubkey: signer.publicKey }],
+      programId: instruction.programId,
+    });
+    const inputs = [
+      ...Array.from({ length: 64 }, () => ({ instruction, signers: [] })),
+      { instruction: last, signers: [signer] },
+    ];
+    for (const jitoTipLamports of [0, 1]) {
+      const batches = await buildV1TransactionMessages({
+        ...defaults,
+        instructions: inputs,
+        jitoTipLamports,
+      });
+      expect(batches.map(({ message }) => message.instructions.length)).toEqual(
+        [64, jitoTipLamports ? 2 : 1],
+      );
+      expect(batches[0]?.signers).toEqual([]);
+      expect(batches[1]?.signers).toEqual([signer]);
+      expect(batches[1]?.message.instructions.at(-1)?.data).toEqual(
+        Uint8Array.of(42),
+      );
+    }
+    expect(inputs[0]?.signers).toEqual([]);
   });
-  await expect(
-    excessiveCompute.buildV1TransactionMessages({
-      loadedAccountsDataSizeLimit: 1,
-      tightComputeBudget: true,
-    }),
-  ).rejects.toThrow("compute-unit limit");
 
-  const withLegacyComputeBudget = new TransactionBuilder(
-    payer.publicKey,
-    connection,
-  );
-  withLegacyComputeBudget.addInstruction({
-    instruction: ComputeBudgetProgram.setComputeUnitLimit({ units: 1 }),
-    signers: [],
+  it("reserves space for the tip and header near the packet boundary", async () => {
+    const ix = new TransactionInstruction({
+      ...instruction,
+      data: Buffer.alloc(550),
+    });
+    const batches = await buildV1TransactionMessages({
+      ...defaults,
+      instructions: [
+        { instruction: ix, signers: [] },
+        { instruction: ix, signers: [] },
+      ],
+      jitoTipLamports: 1,
+    });
+    expect(batches.map(({ message }) => message.instructions.length)).toEqual([
+      2, 1,
+    ]);
+    expect(batches[0]?.message.instructions[1]?.programAddress).toBe(
+      SystemProgram.programId.toBase58(),
+    );
   });
-  await expect(
-    withLegacyComputeBudget.buildV1TransactionMessages({
-      loadedAccountsDataSizeLimit: 1,
-    }),
-  ).rejects.toThrow("ComputeBudgetProgram");
+
+  it("caps implicit compute and rounds the total priority fee up", async () => {
+    const [{ message }] = await buildV1TransactionMessages(defaults);
+    expect(message.config?.computeUnitLimit).toBe(200_000);
+    const [{ message: capped }] = await buildV1TransactionMessages({
+      ...defaults,
+      computeUnitPriceMicroLamports: 1,
+      instructions: Array.from({ length: 8 }, () => ({
+        instruction,
+        signers: [],
+      })),
+    });
+    expect(capped.config?.computeUnitLimit).toBe(1_400_000);
+    expect(capped.config?.priorityFeeLamports).toBe(2n);
+  });
+
+  it("rejects excessive resource limits, legacy compute instructions and oversized messages", async () => {
+    await expect(
+      buildV1TransactionMessages({
+        ...defaults,
+        loadedAccountsDataSizeLimit: 64 * 1024 * 1024 + 1,
+      }),
+    ).rejects.toThrow("loaded-account");
+    await expect(
+      buildV1TransactionMessages({
+        ...defaults,
+        instructions: [{ computeUnits: 1_400_001, instruction, signers: [] }],
+        tightComputeBudget: true,
+      }),
+    ).rejects.toThrow("compute-unit limit");
+    await expect(
+      buildV1TransactionMessages({
+        ...defaults,
+        instructions: [
+          {
+            instruction: ComputeBudgetProgram.setComputeUnitLimit({ units: 1 }),
+            signers: [],
+          },
+        ],
+      }),
+    ).rejects.toThrow("ComputeBudgetProgram");
+    const large = new TransactionInstruction({
+      ...instruction,
+      data: Buffer.alloc(5000),
+    });
+    await expect(
+      buildV1TransactionMessages({
+        ...defaults,
+        instructions: [{ instruction: large, signers: [] }],
+      }),
+    ).rejects.toThrow(/size/i);
+  });
 });
