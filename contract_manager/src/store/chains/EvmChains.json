@@ -1396,7 +1396,7 @@
     "id": "arc_testnet",
     "mainnet": false,
     "networkId": 5042002,
-    "rpcUrl": "https://rpc.testnet.arc.network",
+    "rpcUrl": "https://arc-testnet-rpc.publicnode.com",
     "type": "EvmChain"
   },
   {
