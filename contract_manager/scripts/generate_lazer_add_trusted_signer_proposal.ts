@@ -1,14 +1,19 @@
 /** biome-ignore-all lint/suspicious/noConsole: this is a CLI script */
 
 /**
- * Proposes one multisig proposal that adds (or updates the expiry of) a Lazer
- * trusted signer on every Lazer contract in the store that the vault governs,
- * on mainnet, testnet or both.
+ * Rotates the Lazer update signing key on every Lazer contract that one
+ * governance authority governs: it adds the new signer and, optionally,
+ * schedules the current signer to expire.
+ *
+ * Two ways to send the governance actions:
+ * - Default: one multisig proposal from `--vault`.
+ * - `--direct`: Wormhole messages that `--emitter` posts itself, with no
+ *   proposal. Some testnet contracts take governance from the ops key this way.
  *
  * A Lazer signing key has three on-chain forms, and each ecosystem stores one or
  * more of them:
  * - EVM address (20 bytes): EVM contracts, Solana `trusted_ecdsa_signers`.
- * - ed25519 public key (32 bytes, base58): Solana `trusted_signers`, Cardano.
+ * - ed25519 public key (32 bytes): Solana `trusted_signers`, Cardano.
  * - compressed secp256k1 public key (33 bytes, hex): Sui, IOTA, Stellar.
  *
  * Every contract whose key form was not passed is skipped, and the skip is
@@ -18,8 +23,11 @@
  *
  * Before building actions, the script reads who governs each contract: the
  * Wormhole emitter its executor or state accepts, or Solana's `top_authority`.
- * A contract the vault does not govern is left out and listed at the end, since
- * its action would fail when the proposal executes.
+ * A contract the chosen authority does not govern is left out and listed at
+ * the end, since its action would fail when it executes.
+ *
+ * The current signer only gets a new expiry where it is trusted today. On most
+ * contracts an update for an unknown signer adds it, so the script checks first.
  */
 
 import { ECDH } from "node:crypto";
@@ -41,27 +49,56 @@ import {
   StellarLazerContract,
   SuiLazerContract,
 } from "../src/core/contracts";
-import { loadHotWallet } from "../src/node/utils/governance";
+import { loadHotWallet, WormholeEmitter } from "../src/node/utils/governance";
 import { DefaultStore } from "../src/node/utils/store";
 
 const parser = yargs(hideBin(process.argv))
   .usage(
     "Usage: $0 --expires-at <unix seconds> [--evm-signer <0x address>] " +
-      "[--ed25519-signer <base58>] [--secp256k1-signer <hex33>] " +
-      "[--network mainnet|testnet|all] [--chain <id>..] [--exclude-chain <id>..] [--ops-key-path <path> | --dry-run]",
+      "[--ed25519-signer <base58|hex>] [--secp256k1-signer <hex33>] " +
+      "[--current-expires-at <unix seconds> --current-<form>-signer <key>..] " +
+      "[--network mainnet|testnet|all] [--chain <id>..] [--exclude-chain <id>..] " +
+      "[--direct [--emitter <base58>] [--wormhole-cluster <cluster>]] " +
+      "[--ops-key-path <path> | --dry-run]",
   )
   .options({
     chain: {
       desc: "Only include contracts on these chain ids. Defaults to every chain of the network",
       type: "array",
     },
+    "current-ed25519-signer": {
+      desc: "Current ed25519 signer public key, base58 or hex, to schedule to expire",
+      type: "string",
+    },
+    "current-evm-signer": {
+      desc: "EVM address of the current secp256k1 signer, to schedule to expire",
+      type: "string",
+    },
+    "current-expires-at": {
+      desc: "New expiration timestamp (unix seconds) of the current signer. Required with any --current-*-signer",
+      type: "number",
+    },
+    "current-secp256k1-signer": {
+      desc: "Current 33-byte compressed secp256k1 signer public key, hex, to schedule to expire",
+      type: "string",
+    },
+    direct: {
+      default: false,
+      desc: "Post Wormhole messages from --emitter instead of proposing to --vault",
+      type: "boolean",
+    },
     "dry-run": {
       default: false,
-      desc: "Build and print every action, but do not submit the proposal",
+      desc: "Build and print every action, but do not submit anything",
       type: "boolean",
     },
     "ed25519-signer": {
-      desc: "ed25519 signer public key, base58. Added to Solana (ed25519 set) and Cardano",
+      desc: "ed25519 signer public key, base58 or hex. Added to Solana (ed25519 set) and Cardano",
+      type: "string",
+    },
+    emitter: {
+      default: "opsLibxVY7Vz5eYMmSfX8cLFCFVYTtH6fr6MiifMpA7",
+      desc: "With --direct: the key that posts the messages. --ops-key-path must hold it",
       type: "string",
     },
     "evm-signer": {
@@ -73,18 +110,17 @@ const parser = yargs(hideBin(process.argv))
       type: "array",
     },
     "expires-at": {
-      demandOption: true,
-      desc: "Expiration timestamp (unix seconds) of the new signer",
+      desc: "Expiration timestamp (unix seconds) of the new signer. Required with any new signer",
       type: "number",
     },
     network: {
       choices: ["mainnet", "testnet", "all"] as const,
       default: "all" as "mainnet" | "testnet" | "all",
-      desc: "Which contracts to include. Contracts the vault does not govern are left out",
+      desc: "Which contracts to include. Contracts the authority does not govern are left out",
       type: "string",
     },
     "ops-key-path": {
-      desc: "Path to the ops key file that pays for the proposal. Required unless --dry-run",
+      desc: "Path to the ops key file: pays for the proposal, or with --direct posts the messages. Required unless --dry-run",
       type: "string",
     },
     "secp256k1-signer": {
@@ -94,6 +130,11 @@ const parser = yargs(hideBin(process.argv))
     vault: {
       default: "mainnet-beta_FVQyHcooAtThJ83XFrNnv74BcinbRH3bRmfFamAHBfuj",
       desc: "Vault ID",
+      type: "string",
+    },
+    "wormhole-cluster": {
+      default: "devnet",
+      desc: "With --direct: the Solana cluster whose Wormhole program receives the messages",
       type: "string",
     },
   });
@@ -116,42 +157,49 @@ type Signers = {
   secp256k1?: string;
 };
 
-function parseSigners(argv: {
-  "evm-signer": string | undefined;
-  "ed25519-signer": string | undefined;
-  "secp256k1-signer": string | undefined;
-}): Signers {
+/** Parses one signer's key forms. `flag` is the option prefix, for errors. */
+function parseSigners(
+  flag: "" | "current-",
+  input: {
+    evm: string | undefined;
+    ed25519: string | undefined;
+    secp256k1: string | undefined;
+  },
+): Signers | undefined {
   const signers: Signers = {};
-  if (argv["evm-signer"] !== undefined) {
+  if (input.evm !== undefined) {
     // Strict isAddress rejects a mixed-case address with a bad checksum, which
     // getAddress alone would silently re-checksum.
-    if (!isAddress(argv["evm-signer"])) {
+    if (!isAddress(input.evm)) {
       throw new Error(
-        `--evm-signer ${argv["evm-signer"]} is not a valid address (bad format or checksum)`,
+        `--${flag}evm-signer ${input.evm} is not a valid address (bad format or checksum)`,
       );
     }
-    signers.evm = getAddress(argv["evm-signer"]);
+    signers.evm = getAddress(input.evm);
   }
-  if (argv["ed25519-signer"] !== undefined) {
-    signers.ed25519 = new PublicKey(argv["ed25519-signer"]);
+  if (input.ed25519 !== undefined) {
+    const hex = input.ed25519.replace(/^0x/, "");
+    signers.ed25519 = /^[0-9a-fA-F]{64}$/.test(hex)
+      ? new PublicKey(Buffer.from(hex, "hex"))
+      : new PublicKey(input.ed25519);
   }
-  if (argv["secp256k1-signer"] !== undefined) {
-    const key = argv["secp256k1-signer"].replace(/^0x/, "").toLowerCase();
+  if (input.secp256k1 !== undefined) {
+    const key = input.secp256k1.replace(/^0x/, "").toLowerCase();
     if (!/^0[23][0-9a-f]{64}$/.test(key)) {
       throw new Error(
-        "--secp256k1-signer must be a 33-byte compressed key: 02 or 03 followed by 64 hex chars",
+        `--${flag}secp256k1-signer must be a 33-byte compressed key: 02 or 03 followed by 64 hex chars`,
       );
     }
     const derived = secp256k1ToEvmAddress(key);
-    console.log(`--secp256k1-signer has EVM address ${derived}`);
+    console.log(`--${flag}secp256k1-signer has EVM address ${derived}`);
     if (signers.evm !== undefined && derived !== signers.evm) {
       throw new Error(
-        `--secp256k1-signer has EVM address ${derived}, which is not --evm-signer ${signers.evm}`,
+        `--${flag}secp256k1-signer has EVM address ${derived}, which is not --${flag}evm-signer ${signers.evm}`,
       );
     }
     signers.secp256k1 = key;
     // The secp256k1 key implies the EVM address, so EVM chains and the Solana
-    // ECDSA set get the signer without --evm-signer.
+    // ECDSA set get the signer without the EVM flag.
     signers.evm ??= derived;
   }
   if (
@@ -159,14 +207,37 @@ function parseSigners(argv: {
     signers.ed25519 === undefined &&
     signers.secp256k1 === undefined
   ) {
-    throw new Error("Pass at least one signer key");
+    return undefined;
   }
   return signers;
 }
 
+/** Checks an expiry flag: required when its signer is set, and in the future. */
+function parseExpiry(
+  flag: string,
+  value: number | undefined,
+): bigint | undefined {
+  if (value === undefined) return undefined;
+  if (value < Date.now() / 1000) {
+    throw new Error(`--${flag} must be in the future`);
+  }
+  return BigInt(value);
+}
+
+/**
+ * One signer update applied to every contract: the key forms, their new
+ * expiry, and whether to skip contracts that do not trust the key today.
+ */
+type SignerUpdate = {
+  label: string;
+  signers: Signers;
+  expiresAt: bigint;
+  onlyWhereTrusted: boolean;
+};
+
 type LazerContract = (typeof DefaultStore.lazer_contracts)[string];
 
-/** Wormhole chain id of Solana, where the vault's emitter lives. */
+/** Wormhole chain id of Solana, where the vault and the ops key emit from. */
 const SOLANA_WORMHOLE_CHAIN = 1;
 
 /**
@@ -217,90 +288,176 @@ async function getGovernor(contract: LazerContract): Promise<string> {
   throw new Error("unsupported contract type");
 }
 
+const sameHex = (a: string, b: string) =>
+  a.replace(/^0x/, "").toLowerCase() === b.replace(/^0x/, "").toLowerCase();
+
+/** Whether the contract trusts the key today, in the form it stores. */
+async function isTrusted(
+  contract: LazerContract,
+  form: "evm" | "ed25519" | "secp256k1",
+  key: string,
+): Promise<boolean> {
+  if (contract instanceof EvmLazerContract) {
+    return (await contract
+      .getContract()
+      .methods.isValidSigner(key)
+      .call()) as boolean;
+  }
+  if (contract instanceof SolanaLazerContract) {
+    return form === "ed25519"
+      ? (await contract.getTrustedSigners()).some(
+          (signer) => signer.publicKey === key,
+        )
+      : (await contract.getTrustedEcdsaSigners()).some((signer) =>
+          sameHex(signer.address, key),
+        );
+  }
+  // Cardano, Sui, IOTA and Stellar return hex public keys.
+  return (await contract.getTrustedSigners()).some((signer) =>
+    sameHex(signer.publicKey, key),
+  );
+}
+
 /**
- * Build the actions that add the signers to one contract. Returns the actions
- * and a line per action (or per skipped key form) for the log.
+ * Build the actions that apply one signer update to one contract. Returns the
+ * actions and a line per action (or per skipped key form) for the log.
  */
 async function buildActions(
   contract: LazerContract,
-  signers: Signers,
-  expiresAt: bigint,
+  update: SignerUpdate,
   vaultAuthority: PublicKey,
 ): Promise<{ actions: ProposedAction[]; notes: string[] }> {
   const actions: ProposedAction[] = [];
   const notes: string[] = [];
-  const skip = (flag: string) => notes.push(`skipped: needs ${flag}`);
+  const { signers, expiresAt, label } = update;
+
+  /**
+   * Runs `add` for one key form, unless the flag is missing or, for an update
+   * that only touches trusted keys, the contract does not trust the key.
+   */
+  const forKey = async <K>(
+    form: "evm" | "ed25519" | "secp256k1",
+    key: K | undefined,
+    display: (key: K) => string,
+    add: (
+      key: K,
+    ) =>
+      | Promise<{ action: ProposedAction; note: string }>
+      | { action: ProposedAction; note: string },
+  ) => {
+    if (key === undefined) {
+      notes.push(`${label}: skipped, needs its ${form} key`);
+      return;
+    }
+    if (
+      update.onlyWhereTrusted &&
+      !(await isTrusted(contract, form, display(key)))
+    ) {
+      notes.push(`${label}: skipped, ${display(key)} is not trusted here`);
+      return;
+    }
+    const { action, note } = await add(key);
+    actions.push(action);
+    notes.push(`${label}: ${note}, expires at ${expiresAt.toString()}`);
+  };
 
   if (contract instanceof EvmLazerContract) {
-    if (signers.evm === undefined) skip("--evm-signer");
-    else {
-      actions.push({
-        payload: await contract.generateUpdateTrustedSignerPayload(
-          signers.evm,
-          Number(expiresAt),
-        ),
-      });
-      notes.push(`executor payload: updateTrustedSigner(${signers.evm})`);
-    }
+    await forKey(
+      "evm",
+      signers.evm,
+      (key) => key,
+      async (key) => ({
+        action: {
+          payload: await contract.generateUpdateTrustedSignerPayload(
+            key,
+            Number(expiresAt),
+          ),
+        },
+        note: `executor payload updateTrustedSigner(${key})`,
+      }),
+    );
   } else if (contract instanceof SolanaLazerContract) {
-    if (signers.ed25519 === undefined) skip("--ed25519-signer");
-    else {
-      actions.push({
-        instruction: contract.buildUpdateTrustedSignerInstruction(
-          vaultAuthority,
-          signers.ed25519,
-          expiresAt,
-        ),
-      });
-      notes.push(`instruction: update(${signers.ed25519.toBase58()})`);
-    }
-    if (signers.evm === undefined) skip("--evm-signer");
-    else {
-      actions.push({
-        instruction: contract.buildUpdateTrustedEcdsaSignerInstruction(
-          vaultAuthority,
-          signers.evm,
-          expiresAt,
-        ),
-      });
-      notes.push(`instruction: update_ecdsa_signer(${signers.evm})`);
-    }
+    await forKey(
+      "ed25519",
+      signers.ed25519,
+      (key) => key.toBase58(),
+      async (key) => ({
+        action: {
+          instruction: contract.buildUpdateTrustedSignerInstruction(
+            vaultAuthority,
+            key,
+            expiresAt,
+          ),
+        },
+        note: `instruction update(${key.toBase58()})`,
+      }),
+    );
+    await forKey(
+      "evm",
+      signers.evm,
+      (key) => key,
+      async (key) => ({
+        action: {
+          instruction: contract.buildUpdateTrustedEcdsaSignerInstruction(
+            vaultAuthority,
+            key,
+            expiresAt,
+          ),
+        },
+        note: `instruction update_ecdsa_signer(${key})`,
+      }),
+    );
   } else if (contract instanceof CardanoLazerContract) {
-    if (signers.ed25519 === undefined) skip("--ed25519-signer");
-    else {
-      const hex = signers.ed25519.toBuffer().toString("hex");
-      actions.push({
-        payload: contract.generateUpdateTrustedSignerPayload(hex, expiresAt),
-      });
-      notes.push(`payload: UpdateTrustedSigner256Bit(${hex})`);
-    }
+    await forKey(
+      "ed25519",
+      signers.ed25519,
+      (key) => key.toBuffer().toString("hex"),
+      (key) => {
+        const hex = key.toBuffer().toString("hex");
+        return {
+          action: {
+            payload: contract.generateUpdateTrustedSignerPayload(
+              hex,
+              expiresAt,
+            ),
+          },
+          note: `payload UpdateTrustedSigner256Bit(${hex})`,
+        };
+      },
+    );
   } else if (
     contract instanceof SuiLazerContract ||
     contract instanceof IotaLazerContract
   ) {
-    if (signers.secp256k1 === undefined) skip("--secp256k1-signer");
-    else {
-      actions.push({
-        payload: contract.chain.generateGovernanceUpdateTrustedSignerPayload(
-          signers.secp256k1,
-          expiresAt,
-        ),
-      });
-      notes.push(`payload: UpdateTrustedSigner264Bit(${signers.secp256k1})`);
-    }
+    await forKey(
+      "secp256k1",
+      signers.secp256k1,
+      (key) => key,
+      (key) => ({
+        action: {
+          payload: contract.chain.generateGovernanceUpdateTrustedSignerPayload(
+            key,
+            expiresAt,
+          ),
+        },
+        note: `payload UpdateTrustedSigner264Bit(${key})`,
+      }),
+    );
   } else if (contract instanceof StellarLazerContract) {
-    if (signers.secp256k1 === undefined) skip("--secp256k1-signer");
-    else {
-      actions.push({
-        payload: await contract.generateUpdateTrustedSignerPayload(
-          signers.secp256k1,
-          expiresAt,
-        ),
-      });
-      notes.push(
-        `executor payload: update_trusted_signer(${signers.secp256k1})`,
-      );
-    }
+    await forKey(
+      "secp256k1",
+      signers.secp256k1,
+      (key) => key,
+      async (key) => ({
+        action: {
+          payload: await contract.generateUpdateTrustedSignerPayload(
+            key,
+            expiresAt,
+          ),
+        },
+        note: `executor payload update_trusted_signer(${key})`,
+      }),
+    );
   } else {
     notes.push("skipped: unsupported contract type");
   }
@@ -310,27 +467,77 @@ async function buildActions(
 async function main() {
   const argv = await parser.argv;
 
-  if (argv["expires-at"] < Date.now() / 1000) {
-    throw new Error("Expiration timestamp must be in the future");
-  }
   if (!argv["dry-run"] && argv["ops-key-path"] === undefined) {
     throw new Error("Pass --ops-key-path, or --dry-run to only print actions");
   }
-  const expiresAt = BigInt(argv["expires-at"]);
-  const signers = parseSigners(argv);
+
+  const updates: SignerUpdate[] = [];
+  const newSigners = parseSigners("", {
+    ed25519: argv["ed25519-signer"],
+    evm: argv["evm-signer"],
+    secp256k1: argv["secp256k1-signer"],
+  });
+  const newExpiry = parseExpiry("expires-at", argv["expires-at"]);
+  if (newSigners !== undefined) {
+    if (newExpiry === undefined) {
+      throw new Error("Pass --expires-at for the new signer");
+    }
+    updates.push({
+      expiresAt: newExpiry,
+      label: "new signer",
+      onlyWhereTrusted: false,
+      signers: newSigners,
+    });
+  }
+  const currentSigners = parseSigners("current-", {
+    ed25519: argv["current-ed25519-signer"],
+    evm: argv["current-evm-signer"],
+    secp256k1: argv["current-secp256k1-signer"],
+  });
+  const currentExpiry = parseExpiry(
+    "current-expires-at",
+    argv["current-expires-at"],
+  );
+  if (currentSigners !== undefined) {
+    if (currentExpiry === undefined) {
+      throw new Error("Pass --current-expires-at for the current signer");
+    }
+    updates.push({
+      expiresAt: currentExpiry,
+      label: "current signer",
+      onlyWhereTrusted: true,
+      signers: currentSigners,
+    });
+  }
+  if (updates.length === 0) {
+    throw new Error("Pass at least one new or current signer key");
+  }
+
   const chainFilter = argv.chain?.map(String);
   const excluded = new Set(argv["exclude-chain"]?.map(String) ?? []);
 
-  const vault = DefaultStore.vaults[argv.vault];
-  if (!vault) {
-    throw new Error(`Vault with ID '${argv.vault}' does not exist.`);
+  // The authority whose actions the contracts must accept, in the forms
+  // getGovernor returns. Solana instructions need the vault authority as
+  // signer, so a direct emitter never governs a Solana program.
+  let authority: PublicKey;
+  let vault: (typeof DefaultStore.vaults)[string] | undefined;
+  if (argv.direct) {
+    authority = new PublicKey(argv.emitter);
+    console.log(
+      `Direct messages from ${authority.toBase58()} on ${argv["wormhole-cluster"]}`,
+    );
+  } else {
+    vault = DefaultStore.vaults[argv.vault];
+    if (!vault) {
+      throw new Error(`Vault with ID '${argv.vault}' does not exist.`);
+    }
+    authority = vault.getEmitter();
+    console.log(`Vault ${vault.getId()}, authority ${authority.toBase58()}`);
   }
-  const vaultAuthority = vault.getEmitter();
-  console.log(`Vault ${vault.getId()}, authority ${vaultAuthority.toBase58()}`);
-  const vaultGovernors = new Set([
-    `${SOLANA_WORMHOLE_CHAIN.toString()}/${vaultAuthority.toBuffer().toString("hex")}`,
-    vaultAuthority.toBase58(),
+  const governors = new Set([
+    `${SOLANA_WORMHOLE_CHAIN.toString()}/${authority.toBuffer().toString("hex")}`,
   ]);
+  if (!argv.direct) governors.add(authority.toBase58());
 
   const contracts = Object.values(DefaultStore.lazer_contracts).filter(
     (contract) =>
@@ -355,49 +562,65 @@ async function main() {
     console.log(`\n${contract.getId()}`);
     try {
       const governor = await getGovernor(contract);
-      if (!vaultGovernors.has(governor)) {
+      if (!governors.has(governor)) {
         notGoverned.push(`${contract.getId()} (governed by ${governor})`);
-        console.log(`  skipped: governed by ${governor}, not this vault`);
+        console.log(`  skipped: governed by ${governor}, not this authority`);
         continue;
       }
-      const built = await buildActions(
-        contract,
-        signers,
-        expiresAt,
-        vaultAuthority,
-      );
-      actions.push(...built.actions);
-      for (const note of built.notes) console.log(`  ${note}`);
+      for (const update of updates) {
+        const built = await buildActions(contract, update, authority);
+        actions.push(...built.actions);
+        for (const note of built.notes) console.log(`  ${note}`);
+      }
     } catch (error) {
       failed.push(contract.getId());
       console.error(`  failed: ${String(error)}`);
     }
   }
 
-  // A partial proposal would leave chains without the new signer, so stop.
+  // A partial run would leave chains without the update, so stop.
   if (failed.length > 0) {
     throw new Error(
       `Could not build actions for ${failed.length.toString()} contract(s): ${failed.join(", ")}. Fix the cause or leave them out with --exclude-chain`,
     );
   }
-  if (actions.length === 0) {
-    throw new Error("No actions to propose");
-  }
-
   if (notGoverned.length > 0) {
     console.log(
-      `\nLeft out ${notGoverned.length.toString()} contract(s) this vault does not govern:`,
+      `\nLeft out ${notGoverned.length.toString()} contract(s) this authority does not govern:`,
     );
     for (const line of notGoverned) console.log(`  ${line}`);
   }
+  if (actions.length === 0) {
+    throw new Error("No actions to submit");
+  }
+
   console.log(`\n${actions.length.toString()} action(s) in total`);
   if (argv["dry-run"]) {
-    console.log("Dry run, no proposal was submitted");
+    console.log("Dry run, nothing was submitted");
     return;
   }
 
   const wallet = loadHotWallet(argv["ops-key-path"] as string);
   console.log("Using wallet", wallet.publicKey.toBase58());
+  if (argv.direct) {
+    if (!wallet.publicKey.equals(authority)) {
+      throw new Error(
+        `--ops-key-path holds ${wallet.publicKey.toBase58()}, not --emitter ${authority.toBase58()}`,
+      );
+    }
+    const emitter = new WormholeEmitter(argv["wormhole-cluster"], wallet);
+    for (const action of actions) {
+      if (!("payload" in action)) {
+        throw new Error("A direct emitter can only send Wormhole payloads");
+      }
+      const message = await emitter.sendMessage(action.payload);
+      console.log(
+        `Posted message, emitter ${message.emitter.toBase58()} sequence ${message.sequenceNumber.toString()}`,
+      );
+    }
+    return;
+  }
+  if (vault === undefined) throw new Error("No vault to propose to");
   vault.connect(wallet);
   const proposal = await vault.proposeActions(actions);
   console.log("Proposal address", proposal.address.toBase58());
