@@ -1,14 +1,9 @@
 /** biome-ignore-all lint/suspicious/noConsole: this is a CLI script */
 
 /**
- * Rotates the Lazer update signing key on every Lazer contract that one
- * governance authority governs: it adds the new signer and, optionally,
- * schedules the current signer to expire.
- *
- * Two ways to send the governance actions:
- * - Default: one multisig proposal from `--vault`.
- * - `--direct`: Wormhole messages that `--emitter` posts itself, with no
- *   proposal. Some testnet contracts take governance from the ops key this way.
+ * Proposes one multisig proposal that rotates the Lazer update signing key on
+ * every Lazer contract the vault governs: it adds the new signer and,
+ * optionally, schedules the current signer to expire.
  *
  * A Lazer signing key has three on-chain forms, and each ecosystem stores one or
  * more of them:
@@ -23,8 +18,8 @@
  *
  * Before building actions, the script reads who governs each contract: the
  * Wormhole emitter its executor or state accepts, or Solana's `top_authority`.
- * A contract the chosen authority does not govern is left out and listed at
- * the end, since its action would fail when it executes.
+ * A contract the vault does not govern is left out and listed at the end,
+ * since its action would fail when the proposal executes.
  *
  * The current signer only gets a new expiry where it is trusted today. On most
  * contracts an update for an unknown signer adds it, so the script checks first.
@@ -49,7 +44,7 @@ import {
   StellarLazerContract,
   SuiLazerContract,
 } from "../src/core/contracts";
-import { loadHotWallet, WormholeEmitter } from "../src/node/utils/governance";
+import { loadHotWallet } from "../src/node/utils/governance";
 import { DefaultStore } from "../src/node/utils/store";
 
 const parser = yargs(hideBin(process.argv))
@@ -58,7 +53,6 @@ const parser = yargs(hideBin(process.argv))
       "[--ed25519-signer <base58|hex>] [--secp256k1-signer <hex33>] " +
       "[--current-expires-at <unix seconds> --current-<form>-signer <key>..] " +
       "[--network mainnet|testnet|all] [--chain <id>..] [--exclude-chain <id>..] " +
-      "[--direct [--emitter <base58>] [--wormhole-cluster <cluster>]] " +
       "[--ops-key-path <path> | --dry-run]",
   )
   .options({
@@ -82,23 +76,13 @@ const parser = yargs(hideBin(process.argv))
       desc: "Current 33-byte compressed secp256k1 signer public key, hex, to schedule to expire",
       type: "string",
     },
-    direct: {
-      default: false,
-      desc: "Post Wormhole messages from --emitter instead of proposing to --vault",
-      type: "boolean",
-    },
     "dry-run": {
       default: false,
-      desc: "Build and print every action, but do not submit anything",
+      desc: "Build and print every action, but do not submit the proposal",
       type: "boolean",
     },
     "ed25519-signer": {
       desc: "ed25519 signer public key, base58 or hex. Added to Solana (ed25519 set) and Cardano",
-      type: "string",
-    },
-    emitter: {
-      default: "opsLibxVY7Vz5eYMmSfX8cLFCFVYTtH6fr6MiifMpA7",
-      desc: "With --direct: the key that posts the messages. --ops-key-path must hold it",
       type: "string",
     },
     "evm-signer": {
@@ -116,11 +100,11 @@ const parser = yargs(hideBin(process.argv))
     network: {
       choices: ["mainnet", "testnet", "all"] as const,
       default: "all" as "mainnet" | "testnet" | "all",
-      desc: "Which contracts to include. Contracts the authority does not govern are left out",
+      desc: "Which contracts to include. Contracts the vault does not govern are left out",
       type: "string",
     },
     "ops-key-path": {
-      desc: "Path to the ops key file: pays for the proposal, or with --direct posts the messages. Required unless --dry-run",
+      desc: "Path to the ops key file that pays for the proposal. Required unless --dry-run",
       type: "string",
     },
     "secp256k1-signer": {
@@ -130,11 +114,6 @@ const parser = yargs(hideBin(process.argv))
     vault: {
       default: "mainnet-beta_FVQyHcooAtThJ83XFrNnv74BcinbRH3bRmfFamAHBfuj",
       desc: "Vault ID",
-      type: "string",
-    },
-    "wormhole-cluster": {
-      default: "devnet",
-      desc: "With --direct: the Solana cluster whose Wormhole program receives the messages",
       type: "string",
     },
   });
@@ -237,7 +216,7 @@ type SignerUpdate = {
 
 type LazerContract = (typeof DefaultStore.lazer_contracts)[string];
 
-/** Wormhole chain id of Solana, where the vault and the ops key emit from. */
+/** Wormhole chain id of Solana, where the vault's emitter lives. */
 const SOLANA_WORMHOLE_CHAIN = 1;
 
 /**
@@ -516,28 +495,18 @@ async function main() {
   const chainFilter = argv.chain?.map(String);
   const excluded = new Set(argv["exclude-chain"]?.map(String) ?? []);
 
-  // The authority whose actions the contracts must accept, in the forms
-  // getGovernor returns. Solana instructions need the vault authority as
-  // signer, so a direct emitter never governs a Solana program.
-  let authority: PublicKey;
-  let vault: (typeof DefaultStore.vaults)[string] | undefined;
-  if (argv.direct) {
-    authority = new PublicKey(argv.emitter);
-    console.log(
-      `Direct messages from ${authority.toBase58()} on ${argv["wormhole-cluster"]}`,
-    );
-  } else {
-    vault = DefaultStore.vaults[argv.vault];
-    if (!vault) {
-      throw new Error(`Vault with ID '${argv.vault}' does not exist.`);
-    }
-    authority = vault.getEmitter();
-    console.log(`Vault ${vault.getId()}, authority ${authority.toBase58()}`);
+  const vault = DefaultStore.vaults[argv.vault];
+  if (!vault) {
+    throw new Error(`Vault with ID '${argv.vault}' does not exist.`);
   }
+  const authority = vault.getEmitter();
+  console.log(`Vault ${vault.getId()}, authority ${authority.toBase58()}`);
+  // The vault in the forms getGovernor returns: its Wormhole emitter, and its
+  // authority as Solana's `top_authority`.
   const governors = new Set([
     `${SOLANA_WORMHOLE_CHAIN.toString()}/${authority.toBuffer().toString("hex")}`,
+    authority.toBase58(),
   ]);
-  if (!argv.direct) governors.add(authority.toBase58());
 
   const contracts = Object.values(DefaultStore.lazer_contracts).filter(
     (contract) =>
@@ -564,7 +533,7 @@ async function main() {
       const governor = await getGovernor(contract);
       if (!governors.has(governor)) {
         notGoverned.push(`${contract.getId()} (governed by ${governor})`);
-        console.log(`  skipped: governed by ${governor}, not this authority`);
+        console.log(`  skipped: governed by ${governor}, not this vault`);
         continue;
       }
       for (const update of updates) {
@@ -586,41 +555,22 @@ async function main() {
   }
   if (notGoverned.length > 0) {
     console.log(
-      `\nLeft out ${notGoverned.length.toString()} contract(s) this authority does not govern:`,
+      `\nLeft out ${notGoverned.length.toString()} contract(s) this vault does not govern:`,
     );
     for (const line of notGoverned) console.log(`  ${line}`);
   }
   if (actions.length === 0) {
-    throw new Error("No actions to submit");
+    throw new Error("No actions to propose");
   }
 
   console.log(`\n${actions.length.toString()} action(s) in total`);
   if (argv["dry-run"]) {
-    console.log("Dry run, nothing was submitted");
+    console.log("Dry run, no proposal was submitted");
     return;
   }
 
   const wallet = loadHotWallet(argv["ops-key-path"] as string);
   console.log("Using wallet", wallet.publicKey.toBase58());
-  if (argv.direct) {
-    if (!wallet.publicKey.equals(authority)) {
-      throw new Error(
-        `--ops-key-path holds ${wallet.publicKey.toBase58()}, not --emitter ${authority.toBase58()}`,
-      );
-    }
-    const emitter = new WormholeEmitter(argv["wormhole-cluster"], wallet);
-    for (const action of actions) {
-      if (!("payload" in action)) {
-        throw new Error("A direct emitter can only send Wormhole payloads");
-      }
-      const message = await emitter.sendMessage(action.payload);
-      console.log(
-        `Posted message, emitter ${message.emitter.toBase58()} sequence ${message.sequenceNumber.toString()}`,
-      );
-    }
-    return;
-  }
-  if (vault === undefined) throw new Error("No vault to propose to");
   vault.connect(wallet);
   const proposal = await vault.proposeActions(actions);
   console.log("Proposal address", proposal.address.toBase58());
