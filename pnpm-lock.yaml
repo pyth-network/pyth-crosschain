@@ -426,7 +426,7 @@ overrides:
   ws@>=8 <8.23.0: ^8.23.0
   zod@>=4 <4.6.6: ^4.6.6
 
-packageExtensionsChecksum: sha256-aQCRkI4TjuqyKbfcWvN4CHh3i4cYccX51mOOaO2BFYk=
+packageExtensionsChecksum: sha256-SRXMmgvQIh1rvgYP7xKkdR+C4BGnEnnZPxh5ZR4WbOo=
 
 patchedDependencies:
   '@ton/blueprint':
@@ -15517,7 +15517,6 @@ packages:
   eslint@9.23.0:
     resolution: {integrity: sha512-jV7AbNoFPAY1EkFYpLq5bslU9NLNO8xnEeQXwErNibVryjk67wHVmddTBilc5srIttJDBrB0eMHKZBFbSIABCw==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
-    deprecated: This version is no longer supported. Please see https://eslint.org/version-support for other options.
     hasBin: true
     peerDependencies:
       jiti: '*'
@@ -22898,8 +22897,8 @@ packages:
     peerDependencies:
       ethers: ^6.7.1
 
-  zksync-telemetry@git+https://github.com/matter-labs/zksync-telemetry-js.git#2fd9edbe6b9a5e0c2caeda4b04dd5631d7546a11:
-    resolution: {commit: 2fd9edbe6b9a5e0c2caeda4b04dd5631d7546a11, repo: https://github.com/matter-labs/zksync-telemetry-js.git, type: git}
+  zksync-telemetry@git+https://git@github.com:matter-labs/zksync-telemetry-js.git#2fd9edbe6b9a5e0c2caeda4b04dd5631d7546a11:
+    resolution: {commit: 2fd9edbe6b9a5e0c2caeda4b04dd5631d7546a11, repo: git@github.com:matter-labs/zksync-telemetry-js.git, type: git}
     version: 1.0.0
 
   zksync-web3@0.13.4:
@@ -25537,6 +25536,7 @@ snapshots:
       binary-parser: 2.2.1
       bs58: 4.0.1
       elliptic: 6.6.1
+      ethers: 5.8.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
       js-base64: 3.7.7
       near-api-js: 1.1.0(encoding@0.1.13)
     optionalDependencies:
@@ -25576,6 +25576,7 @@ snapshots:
       binary-parser: 2.2.1
       bs58: 4.0.1
       elliptic: 6.6.1
+      ethers: 5.8.0(bufferutil@4.0.7)(utf-8-validate@6.0.3)
       js-base64: 3.7.7
       near-api-js: 1.1.0(encoding@0.1.13)
     optionalDependencies:
@@ -25615,6 +25616,7 @@ snapshots:
       binary-parser: 2.2.1
       bs58: 4.0.1
       elliptic: 6.6.1
+      ethers: 5.8.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
       js-base64: 3.7.7
       near-api-js: 1.1.0(encoding@0.1.13)
     optionalDependencies:
@@ -28212,7 +28214,7 @@ snapshots:
   '@grpc/proto-loader@0.7.13':
     dependencies:
       lodash.camelcase: 4.3.0
-      long: 5.3.1
+      long: 5.3.2
       protobufjs: 7.6.6
       yargs: 17.7.2
 
@@ -29852,7 +29854,7 @@ snapshots:
 
   '@matterlabs/hardhat-zksync-telemetry@1.1.1(debug@4.4.3)(hardhat@2.22.19(bufferutil@4.0.7)(ts-node@10.9.2(@swc/core@1.15.10(@swc/helpers@0.5.23))(@types/node@22.14.0)(typescript@5.9.3))(typescript@5.9.3)(utf-8-validate@6.0.3))':
     dependencies:
-      '@matterlabs/zksync-telemetry-js': zksync-telemetry@git+https://github.com/matter-labs/zksync-telemetry-js.git#2fd9edbe6b9a5e0c2caeda4b04dd5631d7546a11(debug@4.4.3)
+      '@matterlabs/zksync-telemetry-js': zksync-telemetry@git+https://git@github.com:matter-labs/zksync-telemetry-js.git#2fd9edbe6b9a5e0c2caeda4b04dd5631d7546a11(debug@4.4.3)
       hardhat: 2.22.19(bufferutil@4.0.7)(ts-node@10.9.2(@swc/core@1.15.10(@swc/helpers@0.5.23))(@types/node@22.14.0)(typescript@5.9.3))(typescript@5.9.3)(utf-8-validate@6.0.3)
     transitivePeerDependencies:
       - debug
@@ -29860,7 +29862,7 @@ snapshots:
 
   '@matterlabs/hardhat-zksync-telemetry@1.1.1(hardhat@2.22.19(bufferutil@4.0.7)(ts-node@10.9.2(@swc/core@1.15.10(@swc/helpers@0.5.23))(@types/node@22.14.0)(typescript@5.9.3))(typescript@5.9.3)(utf-8-validate@6.0.3))':
     dependencies:
-      '@matterlabs/zksync-telemetry-js': zksync-telemetry@git+https://github.com/matter-labs/zksync-telemetry-js.git#2fd9edbe6b9a5e0c2caeda4b04dd5631d7546a11
+      '@matterlabs/zksync-telemetry-js': zksync-telemetry@git+https://git@github.com:matter-labs/zksync-telemetry-js.git#2fd9edbe6b9a5e0c2caeda4b04dd5631d7546a11
       hardhat: 2.22.19(bufferutil@4.0.7)(ts-node@10.9.2(@swc/core@1.15.10(@swc/helpers@0.5.23))(@types/node@22.14.0)(typescript@5.9.3))(typescript@5.9.3)(utf-8-validate@6.0.3)
     transitivePeerDependencies:
       - debug
@@ -53584,7 +53586,7 @@ snapshots:
     dependencies:
       ethers: 6.13.5(bufferutil@4.0.7)(utf-8-validate@6.0.3)
 
-  zksync-telemetry@git+https://github.com/matter-labs/zksync-telemetry-js.git#2fd9edbe6b9a5e0c2caeda4b04dd5631d7546a11:
+  zksync-telemetry@git+https://git@github.com:matter-labs/zksync-telemetry-js.git#2fd9edbe6b9a5e0c2caeda4b04dd5631d7546a11:
     dependencies:
       '@sentry/node': 8.55.0
       env-paths: 2.2.1
@@ -53595,7 +53597,7 @@ snapshots:
       - debug
       - supports-color
 
-  zksync-telemetry@git+https://github.com/matter-labs/zksync-telemetry-js.git#2fd9edbe6b9a5e0c2caeda4b04dd5631d7546a11(debug@4.4.3):
+  zksync-telemetry@git+https://git@github.com:matter-labs/zksync-telemetry-js.git#2fd9edbe6b9a5e0c2caeda4b04dd5631d7546a11(debug@4.4.3):
     dependencies:
       '@sentry/node': 8.55.0
       env-paths: 2.2.1

@@ -303,6 +303,12 @@ packageExtensions:
   "@fractalwagmi/solana-wallet-adapter@0.1":
     peerDependencies:
       "@solana/web3.js": ^1.50.0
+  # @certusone/wormhole-sdk imports ethers/lib/utils (ethers v5) but lists
+  # ethers only as a devDependency. Without this entry it resolves whichever
+  # ethers version pnpm hoists, and Node rejects ./lib/utils when that is 6.x.
+  "@certusone/wormhole-sdk":
+    dependencies:
+      ethers: ^5.6.8
 
 packageManagerStrict: true
 
