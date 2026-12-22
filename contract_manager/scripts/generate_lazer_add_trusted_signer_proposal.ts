@@ -508,17 +508,36 @@ async function main() {
     authority.toBase58(),
   ]);
 
-  const contracts = Object.values(DefaultStore.lazer_contracts).filter(
+  const allContracts = Object.values(DefaultStore.lazer_contracts);
+  const deprecated = allContracts.filter(
+    (contract) => contract instanceof EvmLazerContract && contract.deprecated,
+  );
+  const contracts = allContracts.filter(
     (contract) =>
+      !deprecated.includes(contract) &&
       (argv.network === "all" ||
         contract.chain.isMainnet() === (argv.network === "mainnet")) &&
       !excluded.has(contract.chain.getId()) &&
       (chainFilter === undefined ||
         chainFilter.includes(contract.chain.getId())),
   );
+  if (deprecated.length > 0) {
+    console.log(
+      `Ignoring ${deprecated.length.toString()} deprecated contract(s): ${deprecated.map((c) => c.getId()).join(", ")}`,
+    );
+  }
   if (chainFilter !== undefined) {
     const found = new Set(contracts.map((c) => c.chain.getId()));
     const missing = chainFilter.filter((id) => !found.has(id));
+    const deprecatedChains = new Set(deprecated.map((c) => c.chain.getId()));
+    const deprecatedRequested = missing.filter((id) =>
+      deprecatedChains.has(id),
+    );
+    if (deprecatedRequested.length > 0) {
+      throw new Error(
+        `The Lazer contract on chain(s) ${deprecatedRequested.join(", ")} is marked deprecated in the store`,
+      );
+    }
     if (missing.length > 0) {
       throw new Error(`No Lazer contract on chain(s): ${missing.join(", ")}`);
     }

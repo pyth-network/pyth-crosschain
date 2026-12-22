@@ -1016,6 +1016,7 @@ export class EvmLazerContract extends Storable {
   constructor(
     public chain: EvmChain,
     public address: string,
+    public deprecated = false,
   ) {
     super();
   }
@@ -1032,18 +1033,23 @@ export class EvmLazerContract extends Storable {
     return {
       address: this.address,
       chain: this.chain.getId(),
+      ...(this.deprecated ? { deprecated: true } : {}),
       type: EvmLazerContract.type,
     };
   }
 
   static fromJson(
     chain: Chain,
-    parsed: { type: string; address: string },
+    parsed: { type: string; address: string; deprecated?: boolean },
   ): EvmLazerContract {
     if (parsed.type !== EvmLazerContract.type) {
       throw new Error("Invalid type");
     }
-    return new EvmLazerContract(chain as EvmChain, parsed.address);
+    return new EvmLazerContract(
+      chain as EvmChain,
+      parsed.address,
+      parsed.deprecated,
+    );
   }
 
   getContract() {
