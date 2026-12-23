@@ -4,7 +4,7 @@
     "isRemote": false,
     "mainnet": true,
     "nativeToken": "SOL",
-    "rpcUrl": "https://pyth-network.rpcpool.com/$ENV_SOLANA_MAINNET_API_KEY",
+    "rpcUrl": "$ENV_SOLANA_MAINNET_RPC",
     "type": "SvmChain",
     "wormholeChainName": "solana"
   },
@@ -13,6 +13,14 @@
     "isRemote": false,
     "mainnet": false,
     "rpcUrl": "https://api.devnet.solana.com",
+    "type": "SvmChain",
+    "wormholeChainName": "solana"
+  },
+  {
+    "id": "solana_testnet",
+    "isRemote": false,
+    "mainnet": false,
+    "rpcUrl": "https://api.testnet.solana.com",
     "type": "SvmChain",
     "wormholeChainName": "solana"
   },

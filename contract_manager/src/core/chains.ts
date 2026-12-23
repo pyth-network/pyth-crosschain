@@ -441,6 +441,25 @@ export async function executeSuiTransaction(
 export class SuiChain extends Chain {
   static override type = "SuiChain";
 
+  /**
+   * A Move `vector<u8>` field rendered into the object's JSON comes back as a
+   * `number[]` over JSON-RPC but as a base64-encoded `string` over gRPC (the
+   * `.json` shape is transport-dependent per `@mysten/sui`). Normalises both
+   * representations to a `Buffer`.
+   */
+  static bytesFromMoveField(data: unknown, description: string): Buffer {
+    if (typeof data === "string") {
+      return Buffer.from(data, "base64");
+    }
+    if (
+      Array.isArray(data) &&
+      data.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255)
+    ) {
+      return Buffer.from(data);
+    }
+    throw new Error(`Invalid byte vector in ${description}`);
+  }
+
   constructor(
     id: string,
     mainnet: boolean,
@@ -733,7 +752,18 @@ export class SuiChain extends Chain {
     if (typeof governance.seen_sequence !== "string") {
       throw new Error("Could not find 'seen_sequence' BigInt in Governance");
     }
-    return { seen_sequence: BigInt(governance.seen_sequence) };
+    // `address` is an `ExternalAddress { value: Bytes32 { data } }`.
+    const data = getStructFields(
+      getStructFields(governance.address).value,
+    ).data;
+    return {
+      emitterAddress: SuiChain.bytesFromMoveField(
+        data,
+        "Governance address",
+      ).toString("hex"),
+      emitterChain: Number(governance.chain_id),
+      seen_sequence: BigInt(governance.seen_sequence),
+    };
   }
 
   /**
@@ -1601,7 +1631,23 @@ export class IotaChain extends Chain {
     if (typeof governance.seen_sequence !== "string") {
       throw new Error("Could not find 'seen_sequence' BigInt in Governance");
     }
-    return { seen_sequence: BigInt(governance.seen_sequence) };
+    // `address` is an `ExternalAddress { value: Bytes32 { data } }`.
+    const address = IotaChain.getMoveStructFields(
+      governance.address,
+      "Governance address",
+    );
+    const bytes32 = IotaChain.getMoveStructFields(
+      address.value,
+      "Governance address value",
+    );
+    return {
+      emitterAddress: IotaChain.bytesFromMoveField(
+        bytes32.data,
+        "Governance address",
+      ).toString("hex"),
+      emitterChain: Number(governance.chain_id),
+      seen_sequence: BigInt(governance.seen_sequence),
+    };
   }
 
   private async getObjectFields(

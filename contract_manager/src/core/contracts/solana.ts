@@ -1,7 +1,7 @@
-import { AnchorProvider, Program, Wallet } from "@coral-xyz/anchor";
+import { AnchorProvider, BorshCoder, Program, Wallet } from "@coral-xyz/anchor";
 import type { PythLazerSolanaContract } from "@pythnetwork/pyth-lazer-solana-sdk";
 import { PYTH_LAZER_SOLANA_CONTRACT_IDL } from "@pythnetwork/pyth-lazer-solana-sdk";
-import { Keypair, PublicKey } from "@solana/web3.js";
+import { Keypair, PublicKey, TransactionInstruction } from "@solana/web3.js";
 import BN from "bn.js";
 
 import { Storable } from "../base";
@@ -10,6 +10,13 @@ import { SvmChain } from "../chains";
 
 /** Seed for the program's singleton `Storage` PDA (`b"storage"`). */
 const STORAGE_SEED = Buffer.from("storage");
+
+/**
+ * Most signers the program accepts in each set (`MAX_NUM_TRUSTED_SIGNERS` in
+ * `pyth-lazer-solana-contract`). An update that would exceed it fails with
+ * `InvalidInstructionData`.
+ */
+const MAX_NUM_TRUSTED_SIGNERS = 2;
 
 /** A 20-byte EVM address as a `0x`-prefixed lowercase hex string. */
 export type EvmAddress = string;
@@ -142,8 +149,8 @@ export class SolanaLazerContract extends Storable {
     return storage.trustedSigners
       .slice(0, storage.numTrustedSigners)
       .map((signer) => ({
-        publicKey: (signer.pubkey as PublicKey).toBase58(),
         expiresAt: BigInt(signer.expiresAt.toString()),
+        publicKey: (signer.pubkey as PublicKey).toBase58(),
       }));
   }
 
@@ -164,6 +171,75 @@ export class SolanaLazerContract extends Storable {
         address: bytesToEvmAddress(signer.pubkey as number[]),
         expiresAt: BigInt(signer.expiresAt.toString()),
       }));
+  }
+
+  /**
+   * Read how many signers each set can hold. That is the length of the
+   * fixed-size array in `Storage`, capped by the program's
+   * `MAX_NUM_TRUSTED_SIGNERS`, which the program does not store.
+   */
+  async getSignerCapacity(): Promise<{ ecdsa: number; ed25519: number }> {
+    const storage = await this.fetchStorage();
+    return {
+      ecdsa: Math.min(
+        storage.trustedEcdsaSigners.length,
+        MAX_NUM_TRUSTED_SIGNERS,
+      ),
+      ed25519: Math.min(storage.trustedSigners.length, MAX_NUM_TRUSTED_SIGNERS),
+    };
+  }
+
+  /**
+   * Build the instruction that adds, updates, or (with `expiresAt = 0`) removes
+   * an ed25519 trusted signer, without sending it. Use this to put the update in
+   * a governance proposal, where `topAuthority` is the multisig vault authority
+   * that signs on execution. Needs no RPC access.
+   */
+  buildUpdateTrustedSignerInstruction(
+    topAuthority: PublicKey,
+    trustedSigner: PublicKey,
+    expiresAt: bigint,
+  ): TransactionInstruction {
+    return this.buildUpdateInstruction(topAuthority, "update", {
+      expires_at: new BN(expiresAt.toString()),
+      trusted_signer: trustedSigner,
+    });
+  }
+
+  /**
+   * Build the instruction that adds, updates, or (with `expiresAt = 0`) removes
+   * a secp256k1 trusted signer, identified by its 20-byte EVM address, without
+   * sending it. See {@link buildUpdateTrustedSignerInstruction}.
+   */
+  buildUpdateTrustedEcdsaSignerInstruction(
+    topAuthority: PublicKey,
+    trustedSigner: EvmAddress,
+    expiresAt: bigint,
+  ): TransactionInstruction {
+    return this.buildUpdateInstruction(topAuthority, "update_ecdsa_signer", {
+      expires_at: new BN(expiresAt.toString()),
+      trusted_signer: evmAddressToBytes(trustedSigner),
+    });
+  }
+
+  /**
+   * Encode an `update` / `update_ecdsa_signer` instruction. Both take the same
+   * accounts: `top_authority` (signer) and the writable `Storage` PDA.
+   */
+  private buildUpdateInstruction(
+    topAuthority: PublicKey,
+    name: "update" | "update_ecdsa_signer",
+    args: Record<string, unknown>,
+  ): TransactionInstruction {
+    const coder = new BorshCoder(PYTH_LAZER_SOLANA_CONTRACT_IDL);
+    return new TransactionInstruction({
+      data: coder.instruction.encode(name, args),
+      keys: [
+        { isSigner: true, isWritable: false, pubkey: topAuthority },
+        { isSigner: false, isWritable: true, pubkey: this.getStoragePda() },
+      ],
+      programId: new PublicKey(this.programId),
+    });
   }
 
   /**

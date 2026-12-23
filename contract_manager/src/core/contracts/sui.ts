@@ -29,18 +29,6 @@ import { WormholeContract } from "./wormhole";
 
 type ObjectId = string;
 
-/**
- * A Move `vector<u8>` field rendered into the object's JSON comes back as a
- * `number[]` over JSON-RPC but as a base64-encoded `string` over gRPC (the
- * `.json` shape is explicitly transport-dependent per `@mysten/sui`). Normalise
- * both representations to a `Buffer`.
- */
-function bytesFromMoveField(data: number[] | string): Buffer {
-  return typeof data === "string"
-    ? Buffer.from(data, "base64")
-    : Buffer.from(data);
-}
-
 /** A guardian key is a 20-byte ETH-style address. */
 const GUARDIAN_KEY_LENGTH = 20;
 
@@ -377,7 +365,10 @@ export class SuiPriceFeedContract extends PriceFeedContract {
         getStructFields(fields.emitter_address).value,
       ).data as number[] | string;
       return {
-        emitterAddress: bytesFromMoveField(data).toString("hex"),
+        emitterAddress: SuiChain.bytesFromMoveField(
+          data,
+          "data source emitter address",
+        ).toString("hex"),
         emitterChain: Number(fields.emitter_chain),
       };
     });
@@ -390,7 +381,10 @@ export class SuiPriceFeedContract extends PriceFeedContract {
       getStructFields(governanceFields.emitter_address).value,
     ).data as number[] | string;
     return {
-      emitterAddress: bytesFromMoveField(emitterAddress).toString("hex"),
+      emitterAddress: SuiChain.bytesFromMoveField(
+        emitterAddress,
+        "governance emitter address",
+      ).toString("hex"),
       emitterChain: Number(governanceFields.emitter_chain),
     };
   }
@@ -540,7 +534,10 @@ export class SuiWormholeContract extends WormholeContract {
     }
     return guardians.map((guardian: unknown, position: number) => {
       const pubkey = getStructFields(getStructFields(guardian).pubkey);
-      const key = bytesFromMoveField(pubkey.data as number[] | string);
+      const key = SuiChain.bytesFromMoveField(
+        pubkey.data,
+        `guardian ${position} key`,
+      );
       if (key.length !== GUARDIAN_KEY_LENGTH) {
         throw new Error(
           `guardian ${position} of set ${index} is ${key.length} bytes, expected ${GUARDIAN_KEY_LENGTH}`,
@@ -790,7 +787,10 @@ export class SuiLazerContract extends Storable {
       const publicKey = fields.public_key as number[] | string;
       return {
         expiresAt: BigInt(fields.expires_at as string | number),
-        publicKey: bytesFromMoveField(publicKey).toString("hex"),
+        publicKey: SuiChain.bytesFromMoveField(
+          publicKey,
+          "trusted signer public key",
+        ).toString("hex"),
       };
     });
   }

@@ -426,7 +426,7 @@ overrides:
   ws@>=8 <8.23.0: ^8.23.0
   zod@>=4 <4.6.6: ^4.6.6
 
-packageExtensionsChecksum: sha256-aQCRkI4TjuqyKbfcWvN4CHh3i4cYccX51mOOaO2BFYk=
+packageExtensionsChecksum: sha256-SRXMmgvQIh1rvgYP7xKkdR+C4BGnEnnZPxh5ZR4WbOo=
 
 patchedDependencies:
   '@ton/blueprint':
@@ -25537,6 +25537,7 @@ snapshots:
       binary-parser: 2.2.1
       bs58: 4.0.1
       elliptic: 6.6.1
+      ethers: 5.8.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
       js-base64: 3.7.7
       near-api-js: 1.1.0(encoding@0.1.13)
     optionalDependencies:
@@ -25576,6 +25577,7 @@ snapshots:
       binary-parser: 2.2.1
       bs58: 4.0.1
       elliptic: 6.6.1
+      ethers: 5.8.0(bufferutil@4.0.7)(utf-8-validate@6.0.3)
       js-base64: 3.7.7
       near-api-js: 1.1.0(encoding@0.1.13)
     optionalDependencies:
@@ -25615,6 +25617,7 @@ snapshots:
       binary-parser: 2.2.1
       bs58: 4.0.1
       elliptic: 6.6.1
+      ethers: 5.8.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
       js-base64: 3.7.7
       near-api-js: 1.1.0(encoding@0.1.13)
     optionalDependencies:

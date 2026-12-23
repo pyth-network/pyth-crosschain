@@ -165,6 +165,24 @@ export function getTrustedSigners(pythState: UTxO.UTxO): TrustedSigner[] {
   return signers;
 }
 
+/**
+ * Returns the Wormhole emitter whose governance VAAs the on-chain Pyth state
+ * accepts.
+ *
+ * @param pythState - fetched Pyth State UTxO
+ */
+export function getGovernanceDataSource(pythState: UTxO.UTxO): {
+  emitterChain: number;
+  /** 32-byte emitter address, hex-encoded without `0x`. */
+  emitterAddress: string;
+} {
+  const { governance } = decodePythState(pythState);
+  return {
+    emitterAddress: Buffer.from(governance.emitter_address).toString("hex"),
+    emitterChain: Number(governance.emitter_chain),
+  };
+}
+
 export type { ReadClient } from "@evolution-sdk/evolution/sdk/client/Client";
 
 /** Re-export of the Evolution SDK UTxO type wrapping the Pyth state. */
