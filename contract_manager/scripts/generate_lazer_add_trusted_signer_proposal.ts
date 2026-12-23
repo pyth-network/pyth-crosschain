@@ -7,9 +7,10 @@
  *
  * A Lazer signing key has three on-chain forms, and each ecosystem stores one or
  * more of them:
- * - EVM address (20 bytes): EVM contracts, Solana `trusted_ecdsa_signers`.
- * - ed25519 public key (32 bytes): Solana `trusted_signers`, Cardano.
  * - compressed secp256k1 public key (33 bytes, hex): Sui, IOTA, Stellar.
+ * - EVM address (20 bytes), derived from the secp256k1 key: EVM contracts,
+ *   Solana `trusted_ecdsa_signers`.
+ * - ed25519 public key (32 bytes): Solana `trusted_signers`, Cardano.
  *
  * Every contract whose key form was not passed is skipped, and the skip is
  * printed. EVM, Sui, IOTA, Stellar and Cardano get a Wormhole governance
@@ -29,7 +30,6 @@ import { ECDH } from "node:crypto";
 
 import type { ProposedAction } from "@pythnetwork/xc-admin-common";
 import { PublicKey } from "@solana/web3.js";
-import { getAddress, isAddress } from "viem";
 import { publicKeyToAddress } from "viem/accounts";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
@@ -49,7 +49,7 @@ import { DefaultStore } from "../src/node/utils/store";
 
 const parser = yargs(hideBin(process.argv))
   .usage(
-    "Usage: $0 --expires-at <unix seconds> [--evm-signer <0x address>] " +
+    "Usage: $0 --expires-at <unix seconds> " +
       "[--ed25519-signer <base58|hex>] [--secp256k1-signer <hex33>] " +
       "[--current-expires-at <unix seconds> --current-<form>-signer <key>..] " +
       "[--network mainnet|testnet|all] [--chain <id>..] [--exclude-chain <id>..] " +
@@ -64,16 +64,12 @@ const parser = yargs(hideBin(process.argv))
       desc: "Current ed25519 signer public key, base58 or hex, to schedule to expire",
       type: "string",
     },
-    "current-evm-signer": {
-      desc: "EVM address of the current secp256k1 signer, to schedule to expire",
-      type: "string",
-    },
     "current-expires-at": {
       desc: "New expiration timestamp (unix seconds) of the current signer. Required with any --current-*-signer",
       type: "number",
     },
     "current-secp256k1-signer": {
-      desc: "Current 33-byte compressed secp256k1 signer public key, hex, to schedule to expire",
+      desc: "Current 33-byte compressed secp256k1 signer public key, hex, to schedule to expire. Its EVM address is expired on EVM and Solana (ECDSA set)",
       type: "string",
     },
     "dry-run": {
@@ -83,10 +79,6 @@ const parser = yargs(hideBin(process.argv))
     },
     "ed25519-signer": {
       desc: "ed25519 signer public key, base58 or hex. Added to Solana (ed25519 set) and Cardano",
-      type: "string",
-    },
-    "evm-signer": {
-      desc: "EVM address of the secp256k1 signer. Added to EVM and Solana (ECDSA set)",
       type: "string",
     },
     "exclude-chain": {
@@ -108,7 +100,7 @@ const parser = yargs(hideBin(process.argv))
       type: "string",
     },
     "secp256k1-signer": {
-      desc: "33-byte compressed secp256k1 signer public key, hex without 0x. Added to Sui, IOTA and Stellar. Must match --evm-signer if both are set",
+      desc: "33-byte compressed secp256k1 signer public key, hex without 0x. Added to Sui, IOTA and Stellar, and as its EVM address to EVM and Solana (ECDSA set)",
       type: "string",
     },
     vault: {
@@ -140,22 +132,11 @@ type Signers = {
 function parseSigners(
   flag: "" | "current-",
   input: {
-    evm: string | undefined;
     ed25519: string | undefined;
     secp256k1: string | undefined;
   },
 ): Signers | undefined {
   const signers: Signers = {};
-  if (input.evm !== undefined) {
-    // Strict isAddress rejects a mixed-case address with a bad checksum, which
-    // getAddress alone would silently re-checksum.
-    if (!isAddress(input.evm)) {
-      throw new Error(
-        `--${flag}evm-signer ${input.evm} is not a valid address (bad format or checksum)`,
-      );
-    }
-    signers.evm = getAddress(input.evm);
-  }
   if (input.ed25519 !== undefined) {
     const hex = input.ed25519.replace(/^0x/, "");
     signers.ed25519 = /^[0-9a-fA-F]{64}$/.test(hex)
@@ -171,21 +152,11 @@ function parseSigners(
     }
     const derived = secp256k1ToEvmAddress(key);
     console.log(`--${flag}secp256k1-signer has EVM address ${derived}`);
-    if (signers.evm !== undefined && derived !== signers.evm) {
-      throw new Error(
-        `--${flag}secp256k1-signer has EVM address ${derived}, which is not --${flag}evm-signer ${signers.evm}`,
-      );
-    }
     signers.secp256k1 = key;
-    // The secp256k1 key implies the EVM address, so EVM chains and the Solana
-    // ECDSA set get the signer without the EVM flag.
-    signers.evm ??= derived;
+    // EVM chains and the Solana ECDSA set store the key as its EVM address.
+    signers.evm = derived;
   }
-  if (
-    signers.evm === undefined &&
-    signers.ed25519 === undefined &&
-    signers.secp256k1 === undefined
-  ) {
+  if (signers.ed25519 === undefined && signers.secp256k1 === undefined) {
     return undefined;
   }
   return signers;
@@ -325,7 +296,9 @@ async function buildActions(
       | { action: ProposedAction; note: string },
   ) => {
     if (key === undefined) {
-      notes.push(`${label}: skipped, needs its ${form} key`);
+      // The EVM address comes from the secp256k1 key.
+      const needed = form === "evm" ? "secp256k1" : form;
+      notes.push(`${label}: skipped, needs its ${needed} key`);
       return;
     }
     if (
@@ -453,7 +426,6 @@ async function main() {
   const updates: SignerUpdate[] = [];
   const newSigners = parseSigners("", {
     ed25519: argv["ed25519-signer"],
-    evm: argv["evm-signer"],
     secp256k1: argv["secp256k1-signer"],
   });
   const newExpiry = parseExpiry("expires-at", argv["expires-at"]);
@@ -470,7 +442,6 @@ async function main() {
   }
   const currentSigners = parseSigners("current-", {
     ed25519: argv["current-ed25519-signer"],
-    evm: argv["current-evm-signer"],
     secp256k1: argv["current-secp256k1-signer"],
   });
   const currentExpiry = parseExpiry(
