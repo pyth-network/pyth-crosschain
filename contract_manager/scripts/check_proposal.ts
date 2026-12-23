@@ -78,6 +78,16 @@ function pythContractsOn(chain: EvmChain): EvmPriceFeedContract[] {
   );
 }
 
+/** Render a unix-seconds expiry as `<seconds> (<ISO date>)`. */
+function formatExpiry(expiresAt: bigint): string {
+  // The largest timestamp a JS Date can hold is 8.64e15 ms.
+  const expiresAtMs = expiresAt * 1000n;
+  if (expiresAtMs > 8_640_000_000_000_000n) {
+    return `${expiresAt} (too large to render as a date)`;
+  }
+  return `${expiresAt} (${new Date(Number(expiresAtMs)).toISOString()})`;
+}
+
 const parser = yargs(hideBin(process.argv))
   .usage("Usage: $0 --cluster <cluster_id> --proposal <proposal_address>")
   .options({
@@ -438,6 +448,81 @@ async function main() {
               console.log(
                 `${chain.getId()}    current on-chain fee: ${currentFee} wei -> proposed: ${newFee} wei`,
               );
+            } else if (
+              selector === selectorOf("updateTrustedSigner(address,uint256)")
+            ) {
+              const decoded = web3.eth.abi.decodeParameters(
+                ["address", "uint256"],
+                args,
+              );
+              const trustedSigner = decoded[0] as string;
+              const expiresAt = BigInt(decoded[1] as string);
+              const isRemoval = expiresAt === 0n;
+              const isZeroAddress = /^0x0{40}$/i.test(trustedSigner);
+              const lazerContract = new EvmLazerContract(chain, callAddress);
+              console.log(
+                `${chain.getId()}  call updateTrustedSigner(${trustedSigner}, ${expiresAt}) on ${lazerContract.getType()} at address:${callAddress} from executor:${executorAddress}.`,
+              );
+              if (isZeroAddress) {
+                // On-chain, address(0) matches the first empty slot: the call
+                // changes that slot's expiry (or succeeds as a no-op removal)
+                // and never adds a signer.
+                console.log(
+                  `${chain.getId()}    WARNING: trusted signer is the zero address; this call adds no signer`,
+                );
+              } else {
+                console.log(
+                  `${chain.getId()}    ${isRemoval ? "removes" : "adds or updates"} trusted signer ${trustedSigner}`,
+                );
+              }
+              if (!isRemoval) {
+                console.log(
+                  `${chain.getId()}    expires at: ${formatExpiry(expiresAt)}`,
+                );
+                if (expiresAt <= BigInt(Math.floor(Date.now() / 1000))) {
+                  console.log(
+                    `${chain.getId()}    WARNING: expiry ${expiresAt} is not in the future; the signer would not be valid`,
+                  );
+                }
+              }
+              let signers: { address: string; expiresAt: bigint }[];
+              try {
+                signers = await lazerContract.getTrustedSigners();
+              } catch (error) {
+                console.log(
+                  `${chain.getId()}    could not read current trusted signers: ${String(error)}`,
+                );
+                continue;
+              }
+              const current = signers.find(
+                (signer) =>
+                  signer.address.toLowerCase() === trustedSigner.toLowerCase(),
+              );
+              // Skip the add/revert prediction for the zero address; see the
+              // warning above. getTrustedSigners() never lists it.
+              if (current === undefined && !isZeroAddress) {
+                console.log(
+                  `${chain.getId()}    signer is not currently trusted (${signers.length}/100 slots in use)`,
+                );
+                if (isRemoval) {
+                  console.log(
+                    `${chain.getId()}    WARNING: removing a signer that is not trusted; this call will revert with "no such pubkey"`,
+                  );
+                } else if (signers.length >= 100) {
+                  console.log(
+                    `${chain.getId()}    WARNING: all 100 signer slots are in use; this call will revert with "no space for new signer"`,
+                  );
+                }
+              } else if (current !== undefined) {
+                console.log(
+                  `${chain.getId()}    current expiry: ${formatExpiry(current.expiresAt)}`,
+                );
+              }
+              for (const signer of signers) {
+                console.log(
+                  `${chain.getId()}    on-chain signer ${signer.address} expires at ${formatExpiry(signer.expiresAt)}`,
+                );
+              }
             } else if (selector === selectorOf("withdrawFees(address)")) {
               const recipient = web3.eth.abi.decodeParameter(
                 "address",
