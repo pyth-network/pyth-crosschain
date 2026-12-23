@@ -24,10 +24,14 @@
  *
  * The current signer only gets a new expiry where it is trusted today. On most
  * contracts an update for an unknown signer adds it, so the script checks first.
+ *
+ * The script also lists every contract's trusted signers, and calls out the
+ * keys that are neither the new nor the current signer passed to the run, such
+ * as test keys left on a testnet.
  */
 
 import type { ProposedAction } from "@pythnetwork/xc-admin-common";
-import type { PublicKey } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
@@ -218,6 +222,46 @@ async function getGovernor(contract: LazerContract): Promise<string> {
     return await contract.getTopAuthority();
   }
   throw new Error("unsupported contract type");
+}
+
+/** A key as lowercase hex without `0x`, the form used to compare keys. */
+const normalizeKey = (key: string) => key.replace(/^0x/, "").toLowerCase();
+
+/**
+ * Every signer the contract trusts, with the key in the form the contract
+ * stores it. Solana lists its ed25519 keys in base58 and its ECDSA keys as EVM
+ * addresses. `hex` is the key as lowercase hex, for comparison.
+ */
+async function listTrustedSigners(
+  contract: LazerContract,
+): Promise<{ expiresAt: bigint; hex: string; key: string }[]> {
+  const fromHex = (key: string, expiresAt: bigint | number | string) => ({
+    expiresAt: BigInt(expiresAt),
+    hex: normalizeKey(key),
+    key,
+  });
+  if (contract instanceof EvmLazerContract) {
+    const signers = (await contract
+      .getContract()
+      .methods.getTrustedSigners()
+      .call()) as { expiresAt: bigint | string; pubkey: string }[];
+    return signers.map((s) => fromHex(s.pubkey, s.expiresAt));
+  }
+  if (contract instanceof SolanaLazerContract) {
+    const ed25519 = (await contract.getTrustedSigners()).map((s) => ({
+      expiresAt: s.expiresAt,
+      hex: new PublicKey(s.publicKey).toBuffer().toString("hex"),
+      key: s.publicKey,
+    }));
+    const ecdsa = (await contract.getTrustedEcdsaSigners()).map((s) =>
+      fromHex(s.address, s.expiresAt),
+    );
+    return [...ed25519, ...ecdsa];
+  }
+  // Cardano, Sui, IOTA and Stellar return hex public keys.
+  return (await contract.getTrustedSigners()).map((s) =>
+    fromHex(s.publicKey, s.expiresAt),
+  );
 }
 
 const sameHex = (a: string, b: string) =>
@@ -499,8 +543,36 @@ async function main() {
   const actions: ProposedAction[] = [];
   const failed: string[] = [];
   const notGoverned: string[] = [];
+  // Every form of the keys this run passes, as lowercase hex.
+  const knownKeys = new Set(
+    updates.flatMap(({ signers }) =>
+      [
+        signers.evm,
+        signers.ed25519?.toBuffer().toString("hex"),
+        signers.secp256k1,
+      ]
+        .filter((key) => key !== undefined)
+        .map(normalizeKey),
+    ),
+  );
+  const unrecognized: string[] = [];
+  const unlisted: string[] = [];
   for (const contract of contracts) {
     console.log(`\n${contract.getId()}`);
+    // Listing the signers only informs; a contract that cannot list them, such
+    // as an old EVM version without getTrustedSigners, does not stop the run.
+    try {
+      const now = BigInt(Math.floor(Date.now() / 1000));
+      for (const signer of await listTrustedSigners(contract)) {
+        if (knownKeys.has(signer.hex)) continue;
+        const expiry = `expires at ${signer.expiresAt.toString()}${signer.expiresAt <= now ? ", expired" : ""}`;
+        unrecognized.push(`${contract.getId()}: ${signer.key} (${expiry})`);
+        console.log(`  unrecognized signer ${signer.key} (${expiry})`);
+      }
+    } catch (error) {
+      unlisted.push(contract.getId());
+      console.log(`  could not list the trusted signers: ${String(error)}`);
+    }
     try {
       const governor = await getGovernor(contract);
       if (!governors.has(governor)) {
@@ -530,6 +602,17 @@ async function main() {
       `\nLeft out ${notGoverned.length.toString()} contract(s) this vault does not govern:`,
     );
     for (const line of notGoverned) console.log(`  ${line}`);
+  }
+  if (unrecognized.length > 0) {
+    console.log(
+      `\n${unrecognized.length.toString()} trusted signer(s) that are neither the new nor the current signer:`,
+    );
+    for (const line of unrecognized) console.log(`  ${line}`);
+  }
+  if (unlisted.length > 0) {
+    console.log(
+      `\nCould not list the trusted signers of ${unlisted.length.toString()} contract(s): ${unlisted.join(", ")}`,
+    );
   }
   if (actions.length === 0) {
     throw new Error("No actions to propose");
