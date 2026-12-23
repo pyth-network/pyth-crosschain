@@ -1,16 +1,5 @@
 /** biome-ignore-all lint/suspicious/noConsole: utils used through CLI */
 /** biome-ignore-all lint/suspicious/useAwait: legacy code */
-/* eslint-disable tsdoc/syntax */
-/* eslint-disable @typescript-eslint/await-thenable */
-/* eslint-disable no-console */
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
-/* eslint-disable @typescript-eslint/no-unsafe-argument */
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-/* eslint-disable @typescript-eslint/restrict-template-expressions */
-/* eslint-disable @typescript-eslint/no-base-to-string */
-/* eslint-disable @typescript-eslint/no-unsafe-call */
-/* eslint-disable @typescript-eslint/no-unsafe-return */
-/* eslint-disable @typescript-eslint/require-await */
 import type { DataSource } from "@pythnetwork/xc-admin-common";
 import Web3 from "web3";
 import type { Contract } from "web3-eth-contract";
@@ -1095,24 +1084,25 @@ export class EvmLazerContract extends Storable {
     return contract.methods.owner().call();
   }
 
+  /** Calldata for `updateTrustedSigner(trustedSigner, expiresAt)`. */
+  encodeUpdateTrustedSigner(
+    trustedSigner: string,
+    expiresAt: bigint | number | string,
+  ): string {
+    return this.getContract()
+      .methods.updateTrustedSigner(trustedSigner, expiresAt.toString())
+      .encodeABI();
+  }
+
   async generateUpdateTrustedSignerPayload(
     trustedSigner: string,
-    expiresAt: number,
+    expiresAt: bigint | number | string,
   ): Promise<Buffer> {
     // Executor contract is the owner of the PythLazer contract
-    const executorAddress = await this.getOwner();
-    const web3 = this.chain.getWeb3();
-    const executorContract = new web3.eth.Contract(
-      EXECUTOR_ABI,
-      executorAddress,
-    );
-    const data = executorContract.methods
-      .updateTrustedSigner(trustedSigner, expiresAt)
-      .encodeABI();
     return this.chain.generateExecutorPayload(
-      executorAddress,
+      await this.getOwner(),
       this.address,
-      data,
+      this.encodeUpdateTrustedSigner(trustedSigner, expiresAt),
     );
   }
 
@@ -1129,29 +1119,44 @@ export class EvmLazerContract extends Storable {
   async generateSetVerificationFeePayload(
     fee: bigint | number | string,
   ): Promise<Buffer> {
-    const contract = this.getContract();
-    const data = contract.methods
-      .setVerificationFee(fee.toString())
-      .encodeABI();
     return this.chain.generateExecutorPayload(
       await this.getOwner(),
       this.address,
-      data,
+      this.encodeSetVerificationFee(fee),
     );
   }
 
+  /** Calldata for `setVerificationFee(fee)`. */
+  encodeSetVerificationFee(fee: bigint | number | string): string {
+    return this.getContract()
+      .methods.setVerificationFee(fee.toString())
+      .encodeABI();
+  }
+
+  /**
+   * Calldata for `upgradeToAndCall(newImplementation, data)`. OpenZeppelin v5
+   * UUPS has no `upgradeTo`, only `upgradeToAndCall`.
+   * @param data - Calldata the proxy runs on the new implementation after the
+   *   upgrade, or "0x" for none
+   */
+  encodeUpgradeToAndCall(newImplementation: string, data = "0x"): string {
+    return this.getContract()
+      .methods.upgradeToAndCall(newImplementation, data)
+      .encodeABI();
+  }
+
+  /**
+   * Generates an executor payload that upgrades the proxy to
+   * `newImplementation` and then runs `data` on it.
+   */
   async generateUpgradeLazerContractPayload(
     newImplementation: string,
+    data = "0x",
   ): Promise<Buffer> {
-    const contract = this.getContract();
-    // OpenZeppelin v5 UUPS has no `upgradeTo`, only `upgradeToAndCall`.
-    const data = contract.methods
-      .upgradeToAndCall(newImplementation, "0x")
-      .encodeABI();
     return this.chain.generateExecutorPayload(
       await this.getOwner(),
       this.address,
-      data,
+      this.encodeUpgradeToAndCall(newImplementation, data),
     );
   }
 

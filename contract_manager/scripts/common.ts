@@ -1,14 +1,4 @@
-/* eslint-disable tsdoc/syntax */
-/* eslint-disable @typescript-eslint/no-unsafe-return */
-/* eslint-disable @typescript-eslint/no-unsafe-call */
-
-/* eslint-disable @typescript-eslint/no-unsafe-argument */
-
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
-
-/* eslint-disable @typescript-eslint/restrict-template-expressions */
-/* eslint-disable no-console */
+/** biome-ignore-all lint/suspicious/noConsole: CLI helpers */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -26,9 +16,12 @@ import { EvmChain } from "../src/core/chains";
 import type { EvmEntropyContract } from "../src/core/contracts";
 import {
   EvmExecutorContract,
+  EvmLazerContract,
   EvmPriceFeedContract,
   EvmWormholeContract,
 } from "../src/core/contracts";
+import type { Vault } from "../src/node/utils/governance";
+import { loadHotWallet } from "../src/node/utils/governance";
 import { DefaultStore } from "../src/node/utils/store";
 
 export type BaseDeployConfig = {
@@ -48,12 +41,13 @@ export async function deployIfNotCached(
   chain: EvmChain,
   config: BaseDeployConfig,
   artifactName: string,
-  deployArgs: any[], // eslint-disable-line  @typescript-eslint/no-explicit-any
+  // biome-ignore lint/suspicious/noExplicitAny: constructor arguments differ per contract
+  deployArgs: any[],
   cacheKey?: string,
 ): Promise<string> {
   const runIfNotCached = makeCacheFunction(cacheFile);
   const key = cacheKey ?? `${chain.getId()}-${artifactName}-${config.type}`;
-  return runIfNotCached(key, async () => {
+  return await runIfNotCached(key, async () => {
     const artifact = JSON.parse(
       readFileSync(
         path.join(
@@ -353,6 +347,98 @@ export function findExecutorContract(
   return;
 }
 
+export type EvmLazerGovernance = {
+  contract: EvmLazerContract;
+  executor: EvmExecutorContract;
+  /** Proxy owner. Equal to `executor.address`. */
+  owner: string;
+};
+
+/**
+ * Checks that governance can act on the PythLazer contract on `chain`: the
+ * store holds exactly one EVM Lazer contract and one executor for the chain,
+ * the executor owns the proxy, and the executor trusts the vault's emitter.
+ * @param vaultEmitter - The vault's emitter address, hex without 0x
+ * @returns the contract, executor and owner, or a problem description
+ */
+export async function checkEvmLazerGovernance(
+  chain: EvmChain,
+  vault: Vault,
+  vaultEmitter: string,
+): Promise<EvmLazerGovernance | string> {
+  const contracts = Object.values(DefaultStore.lazer_contracts).filter(
+    (c): c is EvmLazerContract =>
+      c instanceof EvmLazerContract && c.chain.getId() === chain.getId(),
+  );
+  const contract = contracts[0];
+  if (contracts.length !== 1 || !contract) {
+    return `${chain.getId()}: expected 1 EVM Lazer contract in the store, found ${contracts.length}`;
+  }
+  const executor = findExecutorContract(chain);
+  if (!executor) return `${chain.getId()}: no executor contract in the store`;
+  const [owner, governance] = await Promise.all([
+    contract.getOwner(),
+    executor.getGovernanceDataSource(),
+  ]);
+  if (owner.toLowerCase() !== executor.address.toLowerCase()) {
+    return `${chain.getId()}: owner ${owner} is not the store executor ${executor.address}`;
+  }
+  if (governance.emitterAddress.toLowerCase() !== vaultEmitter.toLowerCase()) {
+    return `${chain.getId()}: executor trusts emitter ${governance.emitterAddress}, not vault ${vault.getId()} (${vaultEmitter})`;
+  }
+  return { contract, executor, owner };
+}
+
+/**
+ * Prints the payloads and the summary, then fails if any chain has a problem.
+ * Otherwise, with `submit`, proposes the payloads on `vault` with the ops key;
+ * without it, ends the dry run.
+ */
+export async function proposeOrDryRun(
+  vault: Vault,
+  payloads: Buffer[],
+  summary: string[],
+  problems: string[],
+  options: { submit: boolean; opsKeyPath: string | undefined },
+): Promise<void> {
+  console.log(`\n=== ${payloads.length} payloads ===`);
+  for (const line of summary) console.log(line);
+  for (const payload of payloads) console.log(payload.toString("hex"));
+  if (problems.length > 0) {
+    throw new Error(
+      `Not proposing. Fix or drop these chains:\n${problems.join("\n")}`,
+    );
+  }
+  if (!options.submit) {
+    console.log(
+      "\nDry run complete. Re-run with --submit --ops-key-path <path> to create the proposal.",
+    );
+    return;
+  }
+  if (!options.opsKeyPath) throw new Error("--submit requires --ops-key-path");
+  const wallet = await loadHotWallet(options.opsKeyPath);
+  console.log(
+    "Using vault",
+    vault.getId(),
+    "wallet",
+    wallet.publicKey.toBase58(),
+  );
+  vault.connect(wallet);
+  const proposal = await vault.proposeWormholeMessage(payloads);
+  console.log("Proposal address", proposal.address.toBase58());
+}
+
+/**
+ * Parses a non-negative integer in decimal, e.g. a fee in wei. Rejects empty
+ * strings, which `BigInt` would read as 0.
+ */
+export function parseUnsignedInteger(name: string, value: string): bigint {
+  if (!/^\d+$/.test(value)) {
+    throw new Error(`${name} '${value}' must be a non-negative integer`);
+  }
+  return BigInt(value);
+}
+
 export type DeployWormholeReceiverContractsConfig = {
   saveContract: boolean;
   type: DeploymentType;
@@ -432,14 +518,12 @@ export async function deployWormholeContract(
   // A Pro receiver is set up with the set-0 keys, but the Pro routers sign with the latest set,
   // so without replaying the rotations this receiver would verify nothing at all.
   if (isProDeploymentType(config.type)) {
-    // biome-ignore lint/suspicious/noConsole: deploy progress, as elsewhere in this script
     console.log(`Syncing ${config.type} guardian sets for ${chain.getId()}...`);
     await wormholeContract.syncProGuardianSets(
       config.type,
       config.privateKey,
       config.gasPriceMultiplier,
     );
-    // biome-ignore lint/suspicious/noConsole: deploy progress, as elsewhere in this script
     console.log(`✅ Synced ${config.type} guardian sets for ${chain.getId()}`);
   }
 
