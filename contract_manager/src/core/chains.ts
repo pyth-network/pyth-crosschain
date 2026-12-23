@@ -441,6 +441,25 @@ export async function executeSuiTransaction(
 export class SuiChain extends Chain {
   static override type = "SuiChain";
 
+  /**
+   * A Move `vector<u8>` field rendered into the object's JSON comes back as a
+   * `number[]` over JSON-RPC but as a base64-encoded `string` over gRPC (the
+   * `.json` shape is transport-dependent per `@mysten/sui`). Normalises both
+   * representations to a `Buffer`.
+   */
+  static bytesFromMoveField(data: unknown, description: string): Buffer {
+    if (typeof data === "string") {
+      return Buffer.from(data, "base64");
+    }
+    if (
+      Array.isArray(data) &&
+      data.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255)
+    ) {
+      return Buffer.from(data);
+    }
+    throw new Error(`Invalid byte vector in ${description}`);
+  }
+
   constructor(
     id: string,
     mainnet: boolean,
@@ -738,7 +757,7 @@ export class SuiChain extends Chain {
       getStructFields(governance.address).value,
     ).data;
     return {
-      emitterAddress: IotaChain.bytesFromMoveField(
+      emitterAddress: SuiChain.bytesFromMoveField(
         data,
         "Governance address",
       ).toString("hex"),
