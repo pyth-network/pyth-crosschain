@@ -22,10 +22,13 @@
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
-import { EvmLazerContract } from "../src/core/contracts";
-import { loadHotWallet } from "../src/node/utils/governance";
 import { DefaultStore } from "../src/node/utils/store";
-import { findExecutorContract, getSelectedChains } from "./common";
+import {
+  checkEvmLazerGovernance,
+  getSelectedChains,
+  parseUnsignedInteger,
+  proposeOrDryRun,
+} from "./common";
 
 const parser = yargs(hideBin(process.argv))
   .usage(
@@ -61,8 +64,7 @@ const parser = yargs(hideBin(process.argv))
 
 async function main() {
   const argv = await parser.argv;
-  const fee = BigInt(argv.fee);
-  if (fee < 0n) throw new Error("--fee must not be negative");
+  const fee = parseUnsignedInteger("--fee", argv.fee);
   const chains = getSelectedChains({
     allChains: false,
     chain: argv.chain,
@@ -76,53 +78,27 @@ async function main() {
   const summary: string[] = [];
   const problems: string[] = [];
   for (const chain of chains) {
-    const contracts = Object.values(DefaultStore.lazer_contracts).filter(
-      (c): c is EvmLazerContract =>
-        c instanceof EvmLazerContract && c.chain.getId() === chain.getId(),
-    );
-    const contract = contracts[0];
-    if (contracts.length !== 1 || !contract) {
-      problems.push(
-        `${chain.getId()}: expected 1 EVM Lazer contract in the store, found ${contracts.length}`,
-      );
-      continue;
-    }
     try {
-      const executor = findExecutorContract(chain);
-      if (!executor) {
-        problems.push(`${chain.getId()}: no executor contract in the store`);
+      const checked = await checkEvmLazerGovernance(chain, vault, vaultEmitter);
+      if (typeof checked === "string") {
+        problems.push(checked);
         continue;
       }
-      const [version, owner, currentFee, governance] = await Promise.all([
+      const { contract, owner } = checked;
+      const [version, currentFee] = await Promise.all([
         contract.getVersion(),
-        contract.getOwner(),
         contract.getVerificationFee(),
-        executor.getGovernanceDataSource(),
       ]);
-      if (owner.toLowerCase() !== executor.address.toLowerCase()) {
-        problems.push(
-          `${chain.getId()}: owner ${owner} is not the store executor ${executor.address}`,
-        );
-        continue;
-      }
-      if (governance.emitterAddress.toLowerCase() !== vaultEmitter) {
-        problems.push(
-          `${chain.getId()}: executor trusts emitter ${governance.emitterAddress}, not vault ${vault.getId()} (${vaultEmitter})`,
-        );
-        continue;
-      }
       if (currentFee === fee) {
         problems.push(`${chain.getId()}: fee is already ${fee} wei`);
         continue;
       }
-      const data = contract
-        .getContract()
-        .methods.setVerificationFee(fee.toString())
-        .encodeABI();
       try {
-        await chain
-          .getWeb3()
-          .eth.call({ data, from: owner, to: contract.address });
+        await chain.getWeb3().eth.call({
+          data: contract.encodeSetVerificationFee(fee),
+          from: owner,
+          to: contract.address,
+        });
       } catch (error) {
         problems.push(
           `${chain.getId()}: setVerificationFee reverts when simulated from the owner (version ${version}): ${String(error)}`,
@@ -138,32 +114,10 @@ async function main() {
     }
   }
 
-  console.log(`\n=== ${payloads.length} payloads ===`);
-  for (const line of summary) console.log(line);
-  if (problems.length > 0) {
-    throw new Error(
-      `Not proposing. Fix or drop these chains:\n${problems.join("\n")}`,
-    );
-  }
-
-  if (!argv.submit) {
-    console.log(
-      "\nDry run complete. Re-run with --submit --ops-key-path <path> to create the proposal.",
-    );
-    return;
-  }
-  if (!argv["ops-key-path"])
-    throw new Error("--submit requires --ops-key-path");
-  const wallet = await loadHotWallet(argv["ops-key-path"]);
-  console.log(
-    "Using vault",
-    vault.getId(),
-    "wallet",
-    wallet.publicKey.toBase58(),
-  );
-  vault.connect(wallet);
-  const proposal = await vault.proposeWormholeMessage(payloads);
-  console.log("Proposal address", proposal.address.toBase58());
+  await proposeOrDryRun(vault, payloads, summary, problems, {
+    opsKeyPath: argv["ops-key-path"],
+    submit: argv.submit,
+  });
 }
 
 main().catch((error: unknown) => {

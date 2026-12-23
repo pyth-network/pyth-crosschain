@@ -21,7 +21,14 @@
  * `--expected-version`, the proxy must be owned by the executor in the store,
  * and that executor must trust the vault's emitter. Each instruction is
  * simulated from the executor. The signer updates are simulated with the proxy
- * implementation slot overridden to the new implementation.
+ * implementation slot overridden to the new implementation. Every unexpired
+ * signer in the proxy's `trustedSigners` array that is not passed with
+ * `--trusted-signer` must still pass `isValidSigner` after the upgrade.
+ *
+ * The proposal posts each instruction as its own VAA, with consecutive
+ * sequence numbers. Relay them in sequence order. A signer update relayed
+ * before the upgrade succeeds on the old implementation, and the executor then
+ * rejects the upgrade VAA as out of order.
  *
  * Default is a dry run. Pass --submit with --ops-key-path to create the
  * proposal.
@@ -40,13 +47,21 @@ import { hideBin } from "yargs/helpers";
 import type { EvmChain } from "../src/core/chains";
 import { parseRpcUrl } from "../src/core/chains";
 import { EvmLazerContract } from "../src/core/contracts";
-import { loadHotWallet } from "../src/node/utils/governance";
+import type { Vault } from "../src/node/utils/governance";
 import { DefaultStore } from "../src/node/utils/store";
-import { findExecutorContract, getSelectedChains } from "./common";
+import {
+  checkEvmLazerGovernance,
+  getSelectedChains,
+  parseUnsignedInteger,
+  proposeOrDryRun,
+} from "./common";
 
 // ERC-1967 implementation slot: keccak256("eip1967.proxy.implementation") - 1
 const IMPLEMENTATION_SLOT =
   "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
+
+// Rejects expiresAt values in milliseconds or with extra digits.
+const MAX_SIGNER_LIFETIME_SECONDS = 20n * 365n * 24n * 60n * 60n;
 
 const parser = yargs(hideBin(process.argv))
   .usage(
@@ -111,8 +126,14 @@ function parseTrustedSigner(value: string): TrustedSigner {
     );
   }
   const parsed = { address, expiresAt: BigInt(expiresAt) };
-  if (parsed.expiresAt <= BigInt(Math.floor(Date.now() / 1000))) {
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  if (parsed.expiresAt <= now) {
     throw new Error(`--trusted-signer '${value}': expiresAt is in the past`);
+  }
+  if (parsed.expiresAt > now + MAX_SIGNER_LIFETIME_SECONDS) {
+    throw new Error(
+      `--trusted-signer '${value}': expiresAt is more than 20 years away. It must be in unix seconds.`,
+    );
   }
   return parsed;
 }
@@ -121,6 +142,7 @@ function parseTrustedSigner(value: string): TrustedSigner {
  * Runs eth_call from `from`, with the proxy's implementation slot set to
  * `implementation`. web3 1.x has no state-override argument, so this sends the
  * JSON-RPC request directly.
+ * @returns the call's return data
  */
 async function simulateAfterUpgrade(
   chain: EvmChain,
@@ -128,7 +150,7 @@ async function simulateAfterUpgrade(
   implementation: string,
   from: string,
   data: string,
-): Promise<void> {
+): Promise<string> {
   const slotValue = `0x${implementation.replace("0x", "").toLowerCase().padStart(64, "0")}`;
   const response = await fetch(parseRpcUrl(chain.rpcUrl), {
     body: JSON.stringify({
@@ -144,14 +166,29 @@ async function simulateAfterUpgrade(
     headers: { "Content-Type": "application/json" },
     method: "POST",
   });
+  if (!response.ok) {
+    throw new Error(
+      `RPC returned HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`,
+    );
+  }
   const body = (await response.json()) as {
     error?: { message: string; data?: string };
+    result?: unknown;
   };
   if (body.error) {
     throw new Error(
       `${body.error.message}${body.error.data ? ` (${body.error.data})` : ""}`,
     );
   }
+  if (
+    typeof body.result !== "string" ||
+    !/^0x([\da-fA-F]{2})*$/.test(body.result)
+  ) {
+    throw new Error(
+      `RPC returned no hex result: ${JSON.stringify(body).slice(0, 200)}`,
+    );
+  }
+  return body.result;
 }
 
 async function main() {
@@ -159,9 +196,10 @@ async function main() {
   const implementation = argv.implementation;
   if (!Web3.utils.isAddress(implementation))
     throw new Error(`--implementation '${implementation}' is not an address`);
-  const fee = argv.fee === undefined ? undefined : BigInt(argv.fee);
-  if (fee !== undefined && fee < 0n)
-    throw new Error("--fee must not be negative");
+  const fee =
+    argv.fee === undefined
+      ? undefined
+      : parseUnsignedInteger("--fee", argv.fee);
   const signers = argv["trusted-signer"].map((value) =>
     parseTrustedSigner(value),
   );
@@ -178,163 +216,140 @@ async function main() {
   const summary: string[] = [];
   const problems: string[] = [];
   for (const chain of chains) {
-    const contracts = Object.values(DefaultStore.lazer_contracts).filter(
-      (c): c is EvmLazerContract =>
-        c instanceof EvmLazerContract && c.chain.getId() === chain.getId(),
-    );
-    const contract = contracts[0];
-    if (contracts.length !== 1 || !contract) {
-      problems.push(
-        `${chain.getId()}: expected 1 EVM Lazer contract in the store, found ${contracts.length}`,
-      );
-      continue;
-    }
     try {
-      const executor = findExecutorContract(chain);
-      if (!executor) {
-        problems.push(`${chain.getId()}: no executor contract in the store`);
-        continue;
-      }
-      const web3 = chain.getWeb3();
-      const implContract = new EvmLazerContract(chain, implementation);
-      const [code, currentVersion, owner, governance, currentImplSlot] =
-        await Promise.all([
-          web3.eth.getCode(implementation),
-          contract.getVersion(),
-          contract.getOwner(),
-          executor.getGovernanceDataSource(),
-          web3.eth.getStorageAt(contract.address, IMPLEMENTATION_SLOT),
-        ]);
-      if (code === "0x") {
-        problems.push(
-          `${chain.getId()}: no code at implementation ${implementation}`,
-        );
-        continue;
-      }
-      const newVersion = await implContract.getVersion();
-      if (newVersion !== argv["expected-version"]) {
-        problems.push(
-          `${chain.getId()}: implementation reports version ${newVersion}, expected ${argv["expected-version"]}`,
-        );
-        continue;
-      }
-      const currentImpl = `0x${currentImplSlot.slice(-40)}`;
-      if (currentImpl.toLowerCase() === implementation.toLowerCase()) {
-        problems.push(
-          `${chain.getId()}: proxy already uses implementation ${implementation}`,
-        );
-        continue;
-      }
-      if (owner.toLowerCase() !== executor.address.toLowerCase()) {
-        problems.push(
-          `${chain.getId()}: owner ${owner} is not the store executor ${executor.address}`,
-        );
-        continue;
-      }
-      if (governance.emitterAddress.toLowerCase() !== vaultEmitter) {
-        problems.push(
-          `${chain.getId()}: executor trusts emitter ${governance.emitterAddress}, not vault ${vault.getId()} (${vaultEmitter})`,
-        );
-        continue;
-      }
-
-      const lazer = contract.getContract();
-      const initData =
-        fee === undefined
-          ? "0x"
-          : implContract
-              .getContract()
-              .methods.setVerificationFee(fee.toString())
-              .encodeABI();
-      const upgradeData = lazer.methods
-        .upgradeToAndCall(implementation, initData)
-        .encodeABI();
-      try {
-        await web3.eth.call({
-          data: upgradeData,
-          from: owner,
-          to: contract.address,
-        });
-      } catch (error) {
-        problems.push(
-          `${chain.getId()}: upgradeToAndCall reverts when simulated from the owner: ${String(error)}`,
-        );
-        continue;
-      }
-      const chainPayloads = [
-        chain.generateExecutorPayload(owner, contract.address, upgradeData),
-      ];
-      const lines = [
-        `${chain.getId()} ${contract.address}: upgrade v${currentVersion} (${currentImpl}) -> v${newVersion} (${implementation})${fee === undefined ? "" : `, set fee to ${fee} wei`}, executor ${owner}`,
-      ];
-
-      let signerFailed = false;
-      for (const signer of signers) {
-        const data = implContract
-          .getContract()
-          .methods.updateTrustedSigner(
-            signer.address,
-            signer.expiresAt.toString(),
-          )
-          .encodeABI();
-        try {
-          await simulateAfterUpgrade(
-            chain,
-            contract.address,
-            implementation,
-            owner,
-            data,
-          );
-        } catch (error) {
-          problems.push(
-            `${chain.getId()}: updateTrustedSigner(${signer.address}) reverts when simulated after the upgrade: ${String(error)}`,
-          );
-          signerFailed = true;
-          break;
-        }
-        chainPayloads.push(
-          chain.generateExecutorPayload(owner, contract.address, data),
-        );
-        lines.push(
-          `${chain.getId()}: updateTrustedSigner(${signer.address}, ${signer.expiresAt}) (${new Date(Number(signer.expiresAt) * 1000).toISOString()})`,
-        );
-      }
-      if (signerFailed) continue;
-
-      payloads.push(...chainPayloads);
-      for (const line of lines) summary.push(`${summary.length + 1}. ${line}`);
+      const problem = await planChain(
+        chain,
+        implementation,
+        argv["expected-version"],
+        fee,
+        signers,
+        vault,
+        vaultEmitter,
+        payloads,
+        summary,
+      );
+      if (problem) problems.push(problem);
     } catch (error) {
       problems.push(`${chain.getId()}: ${String(error)}`);
     }
   }
 
-  console.log(`\n=== ${payloads.length} payloads ===`);
-  for (const line of summary) console.log(line);
-  for (const payload of payloads) console.log(payload.toString("hex"));
-  if (problems.length > 0) {
-    throw new Error(
-      `Not proposing. Fix or drop these chains:\n${problems.join("\n")}`,
+  await proposeOrDryRun(vault, payloads, summary, problems, {
+    opsKeyPath: argv["ops-key-path"],
+    submit: argv.submit,
+  });
+}
+
+/**
+ * Checks one chain and, if every check passes, appends its payloads and
+ * summary lines.
+ * @returns a problem description, or undefined when the chain is ready
+ */
+async function planChain(
+  chain: EvmChain,
+  implementation: string,
+  expectedVersion: string,
+  fee: bigint | undefined,
+  signers: TrustedSigner[],
+  vault: Vault,
+  vaultEmitter: string,
+  payloads: Buffer[],
+  summary: string[],
+): Promise<string | undefined> {
+  const id = chain.getId();
+  const checked = await checkEvmLazerGovernance(chain, vault, vaultEmitter);
+  if (typeof checked === "string") return checked;
+  const { contract, owner } = checked;
+  if (implementation.toLowerCase() === contract.address.toLowerCase()) {
+    return `${id}: --implementation ${implementation} is the proxy itself`;
+  }
+
+  const web3 = chain.getWeb3();
+  const implContract = new EvmLazerContract(chain, implementation);
+  const [code, currentVersion, currentImplSlot] = await Promise.all([
+    web3.eth.getCode(implementation),
+    contract.getVersion(),
+    web3.eth.getStorageAt(contract.address, IMPLEMENTATION_SLOT),
+  ]);
+  if (code === "0x")
+    return `${id}: no code at implementation ${implementation}`;
+  const newVersion = await implContract.getVersion();
+  if (newVersion !== expectedVersion) {
+    return `${id}: implementation reports version ${newVersion}, expected ${expectedVersion}`;
+  }
+  const currentImpl = `0x${currentImplSlot.slice(-40)}`;
+  if (currentImpl.toLowerCase() === implementation.toLowerCase()) {
+    return `${id}: proxy already uses implementation ${implementation}`;
+  }
+
+  const initData =
+    fee === undefined ? "0x" : contract.encodeSetVerificationFee(fee);
+  try {
+    await web3.eth.call({
+      data: contract.encodeUpgradeToAndCall(implementation, initData),
+      from: owner,
+      to: contract.address,
+    });
+  } catch (error) {
+    return `${id}: upgradeToAndCall reverts when simulated from the owner: ${String(error)}`;
+  }
+  const chainPayloads = [
+    await contract.generateUpgradeLazerContractPayload(
+      implementation,
+      initData,
+    ),
+  ];
+  const lines = [
+    `${id} ${contract.address}: upgrade v${currentVersion} (${currentImpl}) -> v${newVersion} (${implementation})${fee === undefined ? "" : `, set fee to ${fee} wei`}, executor ${owner}`,
+  ];
+
+  for (const signer of signers) {
+    try {
+      await simulateAfterUpgrade(
+        chain,
+        contract.address,
+        implementation,
+        owner,
+        contract.encodeUpdateTrustedSigner(signer.address, signer.expiresAt),
+      );
+    } catch (error) {
+      return `${id}: updateTrustedSigner(${signer.address}) reverts when simulated after the upgrade: ${String(error)}`;
+    }
+    chainPayloads.push(
+      await contract.generateUpdateTrustedSignerPayload(
+        signer.address,
+        signer.expiresAt,
+      ),
+    );
+    lines.push(
+      `${id}: updateTrustedSigner(${signer.address}, ${signer.expiresAt}) (${new Date(Number(signer.expiresAt) * 1000).toISOString()})`,
     );
   }
 
-  if (!argv.submit) {
-    console.log(
-      "\nDry run complete. Re-run with --submit --ops-key-path <path> to create the proposal.",
+  // A signer that is valid now must stay valid after the upgrade, unless this
+  // proposal sets it again. An old build may not fill the storage the new
+  // implementation reads.
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  const reset = new Set(signers.map((s) => s.address.toLowerCase()));
+  const existing = await contract.getTrustedSigners();
+  for (const signer of existing) {
+    if (signer.expiresAt <= now || reset.has(signer.address.toLowerCase()))
+      continue;
+    const result = await simulateAfterUpgrade(
+      chain,
+      contract.address,
+      implementation,
+      owner,
+      contract.getContract().methods.isValidSigner(signer.address).encodeABI(),
     );
-    return;
+    if (!web3.eth.abi.decodeParameter("bool", result)) {
+      return `${id}: signer ${signer.address} (expires ${signer.expiresAt}) is not valid after the upgrade. Pass --trusted-signer ${signer.address}:${signer.expiresAt} to set it again.`;
+    }
   }
-  if (!argv["ops-key-path"])
-    throw new Error("--submit requires --ops-key-path");
-  const wallet = await loadHotWallet(argv["ops-key-path"]);
-  console.log(
-    "Using vault",
-    vault.getId(),
-    "wallet",
-    wallet.publicKey.toBase58(),
-  );
-  vault.connect(wallet);
-  const proposal = await vault.proposeWormholeMessage(payloads);
-  console.log("Proposal address", proposal.address.toBase58());
+
+  payloads.push(...chainPayloads);
+  for (const line of lines) summary.push(`${summary.length + 1}. ${line}`);
+  return undefined;
 }
 
 main().catch((error: unknown) => {
