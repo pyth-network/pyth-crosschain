@@ -1263,7 +1263,7 @@
     "id": "injective_evm_testnet",
     "mainnet": false,
     "networkId": 1439,
-    "rpcUrl": "https://k8s.testnet.json-rpc.injective.network/",
+    "rpcUrl": "https://injectiveevm-testnet-rpc.polkachu.com",
     "type": "EvmChain"
   },
   {
