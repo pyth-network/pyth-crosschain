@@ -11,6 +11,13 @@ import { SvmChain } from "../chains";
 /** Seed for the program's singleton `Storage` PDA (`b"storage"`). */
 const STORAGE_SEED = Buffer.from("storage");
 
+/**
+ * Most signers the program accepts in each set (`MAX_NUM_TRUSTED_SIGNERS` in
+ * `pyth-lazer-solana-contract`). An update that would exceed it fails with
+ * `InvalidInstructionData`.
+ */
+const MAX_NUM_TRUSTED_SIGNERS = 2;
+
 /** A 20-byte EVM address as a `0x`-prefixed lowercase hex string. */
 export type EvmAddress = string;
 
@@ -164,6 +171,22 @@ export class SolanaLazerContract extends Storable {
         address: bytesToEvmAddress(signer.pubkey as number[]),
         expiresAt: BigInt(signer.expiresAt.toString()),
       }));
+  }
+
+  /**
+   * Read how many signers each set can hold. That is the length of the
+   * fixed-size array in `Storage`, capped by the program's
+   * `MAX_NUM_TRUSTED_SIGNERS`, which the program does not store.
+   */
+  async getSignerCapacity(): Promise<{ ecdsa: number; ed25519: number }> {
+    const storage = await this.fetchStorage();
+    return {
+      ecdsa: Math.min(
+        storage.trustedEcdsaSigners.length,
+        MAX_NUM_TRUSTED_SIGNERS,
+      ),
+      ed25519: Math.min(storage.trustedSigners.length, MAX_NUM_TRUSTED_SIGNERS),
+    };
   }
 
   /**

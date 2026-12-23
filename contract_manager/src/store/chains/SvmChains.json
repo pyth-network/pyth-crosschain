@@ -17,6 +17,14 @@
     "wormholeChainName": "solana"
   },
   {
+    "id": "solana_testnet",
+    "isRemote": false,
+    "mainnet": false,
+    "rpcUrl": "https://api.testnet.solana.com",
+    "type": "SvmChain",
+    "wormholeChainName": "solana"
+  },
+  {
     "id": "fogo_mainnet",
     "isRemote": true,
     "mainnet": true,

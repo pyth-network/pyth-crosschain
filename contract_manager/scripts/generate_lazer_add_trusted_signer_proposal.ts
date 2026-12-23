@@ -26,11 +26,8 @@
  * contracts an update for an unknown signer adds it, so the script checks first.
  */
 
-import { ECDH } from "node:crypto";
-
 import type { ProposedAction } from "@pythnetwork/xc-admin-common";
-import { PublicKey } from "@solana/web3.js";
-import { publicKeyToAddress } from "viem/accounts";
+import type { PublicKey } from "@solana/web3.js";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
@@ -46,6 +43,11 @@ import {
 } from "../src/core/contracts";
 import { loadHotWallet } from "../src/node/utils/governance";
 import { DefaultStore } from "../src/node/utils/store";
+import {
+  parseEd25519Key,
+  parseSecp256k1Key,
+  secp256k1ToEvmAddress,
+} from "./lazer_signer_keys";
 
 const parser = yargs(hideBin(process.argv))
   .usage(
@@ -110,18 +112,6 @@ const parser = yargs(hideBin(process.argv))
     },
   });
 
-/** EVM address of a compressed secp256k1 public key. */
-function secp256k1ToEvmAddress(compressedHex: string): string {
-  const uncompressed = ECDH.convertKey(
-    compressedHex,
-    "secp256k1",
-    "hex",
-    "hex",
-    "uncompressed",
-  ) as string;
-  return publicKeyToAddress(`0x${uncompressed}`);
-}
-
 type Signers = {
   evm?: string;
   ed25519?: PublicKey;
@@ -138,18 +128,10 @@ function parseSigners(
 ): Signers | undefined {
   const signers: Signers = {};
   if (input.ed25519 !== undefined) {
-    const hex = input.ed25519.replace(/^0x/, "");
-    signers.ed25519 = /^[0-9a-fA-F]{64}$/.test(hex)
-      ? new PublicKey(Buffer.from(hex, "hex"))
-      : new PublicKey(input.ed25519);
+    signers.ed25519 = parseEd25519Key(input.ed25519);
   }
   if (input.secp256k1 !== undefined) {
-    const key = input.secp256k1.replace(/^0x/, "").toLowerCase();
-    if (!/^0[23][0-9a-f]{64}$/.test(key)) {
-      throw new Error(
-        `--${flag}secp256k1-signer must be a 33-byte compressed key: 02 or 03 followed by 64 hex chars`,
-      );
-    }
+    const key = parseSecp256k1Key(`${flag}secp256k1-signer`, input.secp256k1);
     const derived = secp256k1ToEvmAddress(key);
     console.log(`--${flag}secp256k1-signer has EVM address ${derived}`);
     signers.secp256k1 = key;
