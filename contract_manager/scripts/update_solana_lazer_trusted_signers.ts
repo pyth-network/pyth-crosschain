@@ -381,7 +381,7 @@ async function main() {
     plans.push({ contract, instructions, topAuthority });
   }
 
-  if (keypair === undefined) {
+  if (argv["dry-run"] || keypair === undefined) {
     console.log("\nDry run, no transaction was sent");
     return;
   }
@@ -398,7 +398,17 @@ async function main() {
     );
     tx.sign([keypair]);
     const signature = await connection.sendTransaction(tx);
-    await connection.confirmTransaction({ ...latest, signature }, "confirmed");
+    const confirmation = await connection.confirmTransaction(
+      { ...latest, signature },
+      "confirmed",
+    );
+    // A confirmed transaction can still have failed, for example if the set
+    // changed after the simulation. Stop before touching the other chains.
+    if (confirmation.value.err !== null) {
+      throw new Error(
+        `Signer update ${signature} failed on ${contract.chain.getId()}: ${JSON.stringify(confirmation.value.err)}`,
+      );
+    }
     console.log(`\n${contract.getId()}: sent ${signature}`);
     console.log(`  ed25519 set:`);
     for (const s of await contract.getTrustedSigners()) {

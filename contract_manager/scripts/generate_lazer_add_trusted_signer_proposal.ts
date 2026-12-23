@@ -179,15 +179,22 @@ const SOLANA_WORMHOLE_CHAIN = 1;
 
 /**
  * Who can govern the contract: `<chain>/<emitter hex>` for a contract that takes
- * Wormhole governance, or the `top_authority` in base58 for Solana.
+ * Wormhole governance, the `top_authority` in base58 for Solana, or
+ * `wallet <address>` for an EVM proxy still owned by a wallet.
  */
 async function getGovernor(contract: LazerContract): Promise<string> {
   const emitter = (chain: number, address: string) =>
     `${chain.toString()}/${address.replace(/^0x/, "").toLowerCase()}`;
   if (contract instanceof EvmLazerContract) {
+    const owner = await contract.getOwner();
+    // A proxy not yet handed over to its executor is owned by a wallet, which
+    // has no executor fields to read. The vault does not govern it.
+    if ((await contract.chain.getWeb3().eth.getCode(owner)) === "0x") {
+      return `wallet ${owner}`;
+    }
     const source = await new EvmExecutorContract(
       contract.chain,
-      await contract.getOwner(),
+      owner,
     ).getGovernanceDataSource();
     return emitter(source.emitterChain, source.emitterAddress);
   }
