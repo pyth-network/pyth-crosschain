@@ -195,67 +195,6 @@ contract PythLazerDeployScript is Script {
     //     vm.stopBroadcast();
     // }
 
-    /**
-     * @notice Deploys a proxy at the address of `seed`, configures it, and hands
-     * it over to `owner`, in one broadcast.
-     *
-     * `initialize` makes the deployer the owner. While it is the owner, the
-     * deployer sets each trusted signer and the verification fee. Then it
-     * transfers ownership to `owner`, usually the chain's Wormhole executor.
-     * Use a new seed to replace a proxy whose address is taken, for example
-     * "lazer:prox2".
-     *
-     * Call via:
-     *   forge script script/PythLazerDeploy.s.sol --sig \
-     *     "deployConfiguredProxy(bytes11,address,address,address[],uint256[],uint256)" \
-     *     <seed> <impl> <owner> "[<signer>,..]" "[<expiresAt>,..]" <fee>
-     */
-    function deployConfiguredProxy(
-        bytes11 seed,
-        address impl,
-        address owner,
-        address[] memory signers,
-        uint256[] memory expiresAt,
-        uint256 fee
-    ) public returns (address proxy) {
-        require(
-            signers.length == expiresAt.length,
-            "signers and expiresAt differ in length"
-        );
-        require(signers.length > 0, "no signers");
-        require(owner != address(0), "owner is zero");
-        require(contractDeployed(impl), "implementation is not deployed");
-        require(
-            !contractDeployed(getProxyAddress(seed)),
-            "proxy already deployed for this seed"
-        );
-
-        proxy = deployProxy(seed, impl);
-        PythLazer lazer = PythLazer(proxy);
-
-        vm.startBroadcast();
-        for (uint256 i = 0; i < signers.length; i++) {
-            lazer.updateTrustedSigner(signers[i], expiresAt[i]);
-        }
-        if (lazer.verification_fee() != fee) {
-            lazer.setVerificationFee(fee);
-        }
-        lazer.transferOwnership(owner);
-        vm.stopBroadcast();
-
-        require(lazer.owner() == owner, "owner not set");
-        require(lazer.verification_fee() == fee, "fee not set");
-        for (uint256 i = 0; i < signers.length; i++) {
-            require(
-                lazer.getTrustedSignerExpiry(signers[i]) == expiresAt[i],
-                "signer not set"
-            );
-        }
-        console.log("Proxy %s, version %s", proxy, lazer.version());
-        console.log("Owner: %s", lazer.owner());
-        _writeOutput(impl, proxy, "./deployment-output.json");
-    }
-
     // Deploy only the implementation for upgrades
     // This function can be called via: forge script --sig "deployImplementationForUpgrade()"
     function deployImplementationForUpgrade() public {
