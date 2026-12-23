@@ -22,8 +22,8 @@
  * A contract the vault does not govern is left out and listed at the end,
  * since its action would fail when the proposal executes.
  *
- * The current signer only gets a new expiry where it is trusted today. On most
- * contracts an update for an unknown signer adds it, so the script checks first.
+ * The current signer gets its new expiry on every contract. Where it is not
+ * trusted today, the update adds it, and the script says so.
  *
  * The script also lists every contract's trusted signers, and calls out the
  * keys that are neither the new nor the current signer passed to the run, such
@@ -67,7 +67,7 @@ const parser = yargs(hideBin(process.argv))
       type: "array",
     },
     "current-ed25519-signer": {
-      desc: "Current ed25519 signer public key, base58 or hex, to schedule to expire",
+      desc: "Current ed25519 signer public key, base58 or hex, to schedule to expire. Added where it is not trusted",
       type: "string",
     },
     "current-expires-at": {
@@ -75,7 +75,7 @@ const parser = yargs(hideBin(process.argv))
       type: "number",
     },
     "current-secp256k1-signer": {
-      desc: "Current 33-byte compressed secp256k1 signer public key, hex, to schedule to expire. Its EVM address is expired on EVM and Solana (ECDSA set)",
+      desc: "Current 33-byte compressed secp256k1 signer public key, hex, to schedule to expire. Its EVM address is expired on EVM and Solana (ECDSA set). Added where it is not trusted",
       type: "string",
     },
     "dry-run": {
@@ -162,13 +162,14 @@ function parseExpiry(
 
 /**
  * One signer update applied to every contract: the key forms, their new
- * expiry, and whether to skip contracts that do not trust the key today.
+ * expiry, and whether to point out contracts where the update adds the key
+ * because it is not trusted there today.
  */
 type SignerUpdate = {
   label: string;
   signers: Signers;
   expiresAt: bigint;
-  onlyWhereTrusted: boolean;
+  noteWhereAdded: boolean;
 };
 
 type LazerContract = (typeof DefaultStore.lazer_contracts)[string];
@@ -308,8 +309,8 @@ async function buildActions(
   const { signers, expiresAt, label } = update;
 
   /**
-   * Runs `add` for one key form, unless the flag is missing or, for an update
-   * that only touches trusted keys, the contract does not trust the key.
+   * Runs `add` for one key form, unless the flag is missing. For an update
+   * with `noteWhereAdded`, says when the contract does not trust the key yet.
    */
   const forKey = async <K>(
     form: "evm" | "ed25519" | "secp256k1",
@@ -327,16 +328,14 @@ async function buildActions(
       notes.push(`${label}: skipped, needs its ${needed} key`);
       return;
     }
-    if (
-      update.onlyWhereTrusted &&
-      !(await isTrusted(contract, form, display(key)))
-    ) {
-      notes.push(`${label}: skipped, ${display(key)} is not trusted here`);
-      return;
-    }
+    const added =
+      update.noteWhereAdded && !(await isTrusted(contract, form, display(key)));
     const { action, note } = await add(key);
     actions.push(action);
-    notes.push(`${label}: ${note}, expires at ${expiresAt.toString()}`);
+    notes.push(
+      `${label}: ${note}, expires at ${expiresAt.toString()}` +
+        (added ? ` (not trusted here yet, so this adds it)` : ""),
+    );
   };
 
   if (contract instanceof EvmLazerContract) {
@@ -462,7 +461,7 @@ async function main() {
     updates.push({
       expiresAt: newExpiry,
       label: "new signer",
-      onlyWhereTrusted: false,
+      noteWhereAdded: false,
       signers: newSigners,
     });
   }
@@ -481,7 +480,7 @@ async function main() {
     updates.push({
       expiresAt: currentExpiry,
       label: "current signer",
-      onlyWhereTrusted: true,
+      noteWhereAdded: true,
       signers: currentSigners,
     });
   }
