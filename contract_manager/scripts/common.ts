@@ -1,3 +1,4 @@
+/** biome-ignore-all lint/suspicious/noConsole: CLI helpers */
 /* eslint-disable tsdoc/syntax */
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 /* eslint-disable @typescript-eslint/no-unsafe-call */
@@ -51,12 +52,13 @@ export async function deployIfNotCached(
   chain: EvmChain,
   config: BaseDeployConfig,
   artifactName: string,
+  // biome-ignore lint/suspicious/noExplicitAny: constructor arguments differ per contract
   deployArgs: any[], // eslint-disable-line  @typescript-eslint/no-explicit-any
   cacheKey?: string,
 ): Promise<string> {
   const runIfNotCached = makeCacheFunction(cacheFile);
   const key = cacheKey ?? `${chain.getId()}-${artifactName}-${config.type}`;
-  return runIfNotCached(key, async () => {
+  return await runIfNotCached(key, async () => {
     const artifact = JSON.parse(
       readFileSync(
         path.join(
@@ -527,14 +529,12 @@ export async function deployWormholeContract(
   // A Pro receiver is set up with the set-0 keys, but the Pro routers sign with the latest set,
   // so without replaying the rotations this receiver would verify nothing at all.
   if (isProDeploymentType(config.type)) {
-    // biome-ignore lint/suspicious/noConsole: deploy progress, as elsewhere in this script
     console.log(`Syncing ${config.type} guardian sets for ${chain.getId()}...`);
     await wormholeContract.syncProGuardianSets(
       config.type,
       config.privateKey,
       config.gasPriceMultiplier,
     );
-    // biome-ignore lint/suspicious/noConsole: deploy progress, as elsewhere in this script
     console.log(`✅ Synced ${config.type} guardian sets for ${chain.getId()}`);
   }
 
