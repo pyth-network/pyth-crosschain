@@ -7178,7 +7178,7 @@ dependencies = [
 
 [[package]]
 name = "pyth-hermes-client-rust"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "alloy-primitives 0.8.26",
  "anyhow",

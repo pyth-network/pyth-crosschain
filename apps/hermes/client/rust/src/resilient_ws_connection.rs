@@ -80,8 +80,33 @@ impl HermesWSConnectionTask {
         request_receiver: &mut mpsc::Receiver<HermesClientMessage>,
     ) -> Result<()> {
         loop {
+            // Stop as soon as nobody can observe the server messages anymore,
+            // otherwise this task would keep reconnecting forever after the
+            // client and its receiver have been dropped.
+            if response_sender.is_closed() {
+                info!("No receivers for server messages remain, stopping connection task");
+                return Ok(());
+            }
+
             let start_time = Instant::now();
-            if let Err(e) = self.start(response_sender.clone(), request_receiver).await {
+            let result = {
+                let start_fut = self.start(response_sender.clone(), request_receiver);
+                tokio::pin!(start_fut);
+                select! {
+                    result = start_fut => result,
+                    _ = response_sender.closed() => {
+                        info!("No receivers for server messages remain, stopping connection task");
+                        return Ok(());
+                    }
+                }
+            };
+
+            if response_sender.is_closed() {
+                info!("No receivers for server messages remain, stopping connection task");
+                return Ok(());
+            }
+
+            if let Err(e) = result {
                 // If a connection was working for BACKOFF_RESET_DURATION
                 // and timeout + 1sec, it was considered successful therefore reset the backoff
                 if start_time.elapsed() > BACKOFF_RESET_DURATION
@@ -94,7 +119,13 @@ impl HermesWSConnectionTask {
                 match delay {
                     Some(d) => {
                         info!("WebSocket connection failed: {}. Retrying in {:?}", e, d);
-                        tokio::time::sleep(d).await;
+                        select! {
+                            _ = tokio::time::sleep(d) => {}
+                            _ = response_sender.closed() => {
+                                info!("No receivers for server messages remain, stopping connection task");
+                                return Ok(());
+                            }
+                        }
                     }
                     None => {
                         bail!(
@@ -149,6 +180,11 @@ impl HermesWSConnectionTask {
                 }
                 Some(request) = request_receiver.recv() => {
                    self.handle_request(&mut ws_connection,request).await?;
+                }
+                // Exit promptly instead of keeping the connection (and the
+                // reconnect loop below) alive when the consumer is gone.
+                _ = sender.closed() => {
+                    bail!("No receivers for server messages remain");
                 }
             }
         }
