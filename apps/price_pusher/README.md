@@ -427,3 +427,5 @@ The price pusher includes pre-configured Prometheus alerting rules in the `alert
   - Critical: Balance below 0.01 native tokens (transactions may fail soon)
 
 When using the docker-compose setup, these alerts are automatically loaded into Prometheus and can be viewed in the Alerting section of Grafana after setting up the Prometheus data source.
+
+<!-- pr probe -->
