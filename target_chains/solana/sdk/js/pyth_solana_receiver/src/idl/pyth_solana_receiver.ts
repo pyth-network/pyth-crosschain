@@ -430,7 +430,7 @@ export type PythSolanaReceiver = {
       };
     },
     {
-      name: "priceUpdateV2";
+      name: "PriceUpdateV2";
       type: {
         kind: "struct";
         fields: [
@@ -458,7 +458,7 @@ export type PythSolanaReceiver = {
       };
     },
     {
-      name: "twapUpdate";
+      name: "TwapUpdate";
       type: {
         kind: "struct";
         fields: [
@@ -879,7 +879,7 @@ export const IDL: PythSolanaReceiver = {
       },
     },
     {
-      name: "priceUpdateV2",
+      name: "PriceUpdateV2",
       type: {
         fields: [
           {
@@ -907,7 +907,7 @@ export const IDL: PythSolanaReceiver = {
       },
     },
     {
-      name: "twapUpdate",
+      name: "TwapUpdate",
       type: {
         fields: [
           {

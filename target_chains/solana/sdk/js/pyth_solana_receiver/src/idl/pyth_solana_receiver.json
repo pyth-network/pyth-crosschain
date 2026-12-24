@@ -39,7 +39,7 @@
       }
     },
     {
-      "name": "priceUpdateV2",
+      "name": "PriceUpdateV2",
       "type": {
         "fields": [
           {
@@ -67,7 +67,7 @@
       }
     },
     {
-      "name": "twapUpdate",
+      "name": "TwapUpdate",
       "type": {
         "fields": [
           {
