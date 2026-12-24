@@ -26,6 +26,7 @@ mod setup_provider;
 mod withdraw_fees;
 
 const DEFAULT_RPC_ADDR: &str = "127.0.0.1:34000";
+const DEFAULT_METRICS_ADDR: &str = "0.0.0.0:9090";
 
 #[derive(Parser, Debug)]
 #[command(name = crate_name!())]

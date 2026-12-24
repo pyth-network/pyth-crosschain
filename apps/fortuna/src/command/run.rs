@@ -25,6 +25,7 @@ use {
 
 pub async fn run_api(
     socket_addr: SocketAddr,
+    metrics_addr: SocketAddr,
     chains: Arc<RwLock<HashMap<String, ApiBlockChainState>>>,
     metrics_registry: Arc<RwLock<Registry>>,
     history: Arc<History>,
@@ -63,6 +64,7 @@ pub async fn run_api(
 
     // Initialize Axum Router. Note the type here is a `Router<State>` due to the use of the
     // `with_state` method which replaces `Body` with `State` in the type signature.
+    let metrics_app = api::metrics_routes(api_state.clone());
     let app = Router::new();
     let app = app
         .merge(SwaggerUi::new("/docs").url("/docs/openapi.json", ApiDoc::openapi()))
@@ -71,19 +73,29 @@ pub async fn run_api(
         .layer(CorsLayer::permissive());
 
     tracing::info!("Starting server on: {:?}", &socket_addr);
-    // Binds the axum's server to the configured address and port. This is a blocking call and will
-    // not return until the server is shutdown.
-    axum::Server::try_bind(&socket_addr)?
+    tracing::info!("Starting metrics server on: {:?}", &metrics_addr);
+    let mut metrics_rx_exit = rx_exit.clone();
+    // Bind both servers before serving so that a bad address fails at startup.
+    let api_server = axum::Server::try_bind(&socket_addr)?
         .serve(app.into_make_service())
-        .with_graceful_shutdown(async {
+        .with_graceful_shutdown(async move {
             // It can return an error or an Ok(()). In both cases, we would shut down.
             // As Ok(()) means, exit signal (ctrl + c) was received.
             // And Err(e) means, the sender was dropped which should not be the case.
             let _ = rx_exit.changed().await;
 
             tracing::info!("Shutting down RPC server...");
-        })
-        .await?;
+        });
+    let metrics_server = axum::Server::try_bind(&metrics_addr)?
+        .serve(metrics_app.into_make_service())
+        .with_graceful_shutdown(async move {
+            let _ = metrics_rx_exit.changed().await;
+
+            tracing::info!("Shutting down metrics server...");
+        });
+
+    // These calls block until both servers shut down.
+    tokio::try_join!(api_server, metrics_server)?;
 
     Ok(())
 }
@@ -172,6 +184,7 @@ pub async fn run(opts: &RunOptions) -> Result<()> {
 
     run_api(
         opts.addr,
+        opts.metrics_addr,
         chains.clone(),
         metrics_registry.clone(),
         history,
