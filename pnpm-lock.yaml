@@ -352,7 +352,8 @@ overrides:
   '@cprussin/jest-config>next@>=15 <15.5.29': ^15.5.29
   '@grpc/grpc-js@>=1 <1.13.6': ^1.13.6
   '@isaacs/brace-expansion@>=5 <5.0.1': ^5.0.1
-  axios@>=1 <1.20.0: ^1.20.0
+  axios@>=0.26 <0.36.0: ^0.36.0
+  axios@>=1 <1.22.0: ^1.22.0
   body-parser@>=1 <1.20.9: ^1.20.9
   body-parser@>=2 <2.4.0: ^2.4.0
   brace-expansion@>=1 <1.1.20: ^1.1.20
@@ -361,6 +362,7 @@ overrides:
   defu@>=6 <6.1.5: ^6.1.5
   devalue@>=5 <5.9.3: ^5.9.3
   elliptic@>=6 <6.6.1: ^6.6.1
+  es-toolkit@>=1 <1.53.1: ^1.53.1
   fast-uri@>=3 <3.1.7: ^3.1.7
   fast-xml-parser@>=4 <4.5.5: ^4.5.5
   fflate@>=0.8 <0.8.3: ^0.8.3
@@ -707,7 +709,7 @@ importers:
     dependencies:
       '@zodios/core':
         specifier: ^10.9.6
-        version: 10.9.6(axios@1.20.0)(zod@3.24.2)
+        version: 10.9.6(axios@1.23.0)(zod@3.24.2)
       eventsource:
         specifier: ^3.0.5
         version: 3.0.6
@@ -741,7 +743,7 @@ importers:
     dependencies:
       '@aptos-labs/ts-sdk':
         specifier: ^1.39.0
-        version: 1.39.0(axios@1.20.0)(got@13.0.0)
+        version: 1.39.0(axios@1.23.0)(got@13.0.0)
       '@coral-xyz/anchor':
         specifier: ^0.30.0
         version: 0.30.1(bufferutil@4.0.9)(encoding@0.1.13)(utf-8-validate@5.0.10)
@@ -1541,8 +1543,8 @@ importers:
         specifier: ^8.7.6
         version: 8.21.2(react-dom@19.2.1(react@19.2.1))(react@19.2.1)
       axios:
-        specifier: ^1.20.0
-        version: 1.20.0(debug@4.4.0)
+        specifier: ^1.22.0
+        version: 1.23.0(debug@4.4.0)
       copy-to-clipboard:
         specifier: ^3.3.3
         version: 3.3.3
@@ -2097,11 +2099,11 @@ importers:
         specifier: ^8.5.3
         version: 8.18.1
       axios:
-        specifier: ^1.20.0
-        version: 1.20.0(debug@4.4.0)
+        specifier: ^1.22.0
+        version: 1.23.0(debug@4.4.0)
       axios-retry:
         specifier: ^4.0.0
-        version: 4.5.0(axios@1.20.0)
+        version: 4.5.0(axios@1.23.0)
       isomorphic-ws:
         specifier: ^4.0.1
         version: 4.0.1(ws@8.23.1(bufferutil@4.0.9)(utf-8-validate@6.0.3))
@@ -3016,7 +3018,7 @@ packages:
     engines: {node: '>=15.10.0'}
     deprecated: This version is deprecated.  Please upgrade to version 2.1.0 or later.
     peerDependencies:
-      axios: ^1.20.0
+      axios: ^1.22.0
       got: ^11.8.6
 
   '@aptos-labs/aptos-dynamic-transaction-composer@0.1.3':
@@ -12892,7 +12894,7 @@ packages:
   '@zodios/core@10.9.6':
     resolution: {integrity: sha512-aH4rOdb3AcezN7ws8vDgBfGboZMk2JGGzEq/DtW65MhnRxyTGRuLJRWVQ/2KxDgWvV2F5oTkAS+5pnjKbl0n+A==}
     peerDependencies:
-      axios: ^1.20.0
+      axios: ^0.36.0
       zod: ^3.x
 
   JSONStream@1.3.2:
@@ -13369,7 +13371,7 @@ packages:
     resolution: {integrity: sha512-aR99oXhpEDGo0UuAlYcn2iGRds30k366Zfa05XWScR9QaQD4JYiP3/1Qt1u7YlefUOK+cn0CcwoL1oefavQUlQ==}
     deprecated: axios-retry is no longer maintained. See https://github.com/softonic/axios-retry for alternatives.
     peerDependencies:
-      axios: ^1.20.0
+      axios: ^0.36.0
 
   axios-token-interceptor@0.2.0:
     resolution: {integrity: sha512-la74OEsXBH1IS9yI6p2oTIynPtBzs0PVUSOwOBgFg2kBwTeDqQ+YJ6jaOWxsTYyqJO510OzHTfnzAn3GFuf9xA==}
@@ -13383,14 +13385,11 @@ packages:
   axios@0.25.0:
     resolution: {integrity: sha512-cD8FOb0tRH3uuEe6+evtAbgJtfxr7ly3fQjYcMcuPlgkwVS9xboaVIpcDV+cYQe+yGykgwZCs1pzjntcGa6l5g==}
 
-  axios@0.26.1:
-    resolution: {integrity: sha512-fPwcX4EvnSHuInCMItEhAGnaSEXRBjtzh9fOtsE6E1G6p7vl7edEeZe11QHf18+6+9gR5PbKV/sGKNaD8YaMeA==}
+  axios@0.36.0:
+    resolution: {integrity: sha512-CdC6KUc3hxtwTq2iYkZk8EDMXDbT6d5x99FlDajEmh32qHH877fBmRNjGzSs7wKMaIRCOhjYypV1HfRNFP319A==}
 
-  axios@0.27.2:
-    resolution: {integrity: sha512-t+yRIyySRTp/wua5xEr+z1q60QmLq8ABsS5O9Me1AsE5dfKqgnCFzwiCZZ/cGNd1lq4/7akDWMxdhVlucjmnOQ==}
-
-  axios@1.20.0:
-    resolution: {integrity: sha512-r8aOh8j9cGKpgQAqpzrUHnSIc6a59Y3Xf/cv8sy1DrHCkZHzQGEuoq1tARk6qSyDdtQGSDgpb9kFlruzPvrgwg==}
+  axios@1.23.0:
+    resolution: {integrity: sha512-S/cGPf+AbgUwF3JU0/oGMEcYCKIcO7srHhHN+Y72g1cP/3pk/S0a7jF8plEXjc+d4QxmTshmK3m7tvSYnEYuCQ==}
 
   axobject-query@4.1.0:
     resolution: {integrity: sha512-qIj0G9wZbMGNLjLmg1PT6v2mE9AH2zlnADJD/2tC6E00hgmhUOfEB6greHPAfLRSufHqROIUTkw6E+M3lH0PTQ==}
@@ -15306,8 +15305,8 @@ packages:
     resolution: {integrity: sha512-j6vWzfrGVfyXxge+O0x5sh6cvxAog0a/4Rdd2K36zCMV5eJ+/+tOAngRO8cODMNWbVRdVlmGZQL2YS3yR8bIUA==}
     engines: {node: '>= 0.4'}
 
-  es-toolkit@1.33.0:
-    resolution: {integrity: sha512-X13Q/ZSc+vsO1q600bvNK4bxgXMkHcf//RxCmYDaRY5DAcT+eoXjY5hoAPGMdRnWQjvyLEcyauG3b6hz76LNqg==}
+  es-toolkit@1.54.0:
+    resolution: {integrity: sha512-FJGi3boRWj37yPXkjLxSJnz0NZoDrBZbmWFz1EBu4bi57oeiOubUrucPwm4TEF4z5G4RIfD28utqMrXa/evTNQ==}
 
   es5-ext@0.10.64:
     resolution: {integrity: sha512-p2snDhiLaXe6dahss1LddxqEm+SkuDvV8dnIQG0MWjyHpcMNfXKPE+/Cc0y+PhxJX3A4xGNeFCj5oc0BUh6deg==}
@@ -16653,11 +16652,8 @@ packages:
   htmlparser2@6.1.0:
     resolution: {integrity: sha512-gyyPk6rgonLFEDGoeRgQNaEUvdJ4ktTmmUh/h2t7s+M8oPpIPxgNACWa+6ESR57kXstwqPiCut0V8NRpcwgU7A==}
 
-  http-cache-semantics@4.1.1:
-    resolution: {integrity: sha512-er295DKPVsV82j5kw1Gjt+ADA/XYHsajl82cGNQG2eyoPkvgUhX+nDIyelzhIWbbsXP39EHcI6l5tYs2FYqYXQ==}
-
-  http-cache-semantics@4.2.0:
-    resolution: {integrity: sha512-dTxcvPXqPvXBQpq5dUr6mEMJX4oIEFv6bwom3FDwKRDsuIjjJGANqhBuoAn9c1RQJIdAKav33ED65E2ys+87QQ==}
+  http-cache-semantics@4.3.0:
+    resolution: {integrity: sha512-M5t5LlJpS1UHMjvwRQVdFHvPISGeLAxNcrWuJkeGh0KxsqCHZ1O3NXZU/8x7cD0BDcGW8kapxMKTvwlqrNkHkA==}
 
   http-errors@1.4.0:
     resolution: {integrity: sha512-oLjPqve1tuOl5aRhv8GK5eHpqP1C9fb+Ol+XTLjKfLltE44zdDbEdjPSbU7Ch5rSNsVFqZn97SrMmZLdu1/YMw==}
@@ -19528,8 +19524,8 @@ packages:
     resolution: {integrity: sha512-DEvV2ZF2r2/63V+tK8hQvrR2ZGn10srHbXviTlcv7Kpzw8jWiNTqbVgjO3IY8RxrrOUF8VPMQQFysYYYv0YZxw==}
     engines: {node: '>=6'}
 
-  probe-image-size@7.4.0:
-    resolution: {integrity: sha512-cdEprVtZxV+awMde9X+4jILBFYh4CARxVrQaMl4wY4YcPWbul9jntXrIW95NInBDyJwcVUP3U0T6yukN8rMBaQ==}
+  probe-image-size@7.5.0:
+    resolution: {integrity: sha512-ietdx4XPgmnzHRZOq1/KtcnsBkL4bRsBe+Szj5Tuq1/KPqDG42OspG1IhJb7vz6Z9pSzhp0J6UPnw6hujJTWoQ==}
 
   process-nextick-args@2.0.1:
     resolution: {integrity: sha512-3ouUOpQhtgrbOa17J7+uxOTpITYWaGP7/AhoR3+A+/1e9skrzelGi/dXzEYyvbxubEF6Wn2ypscTKiKJFFn1ag==}
@@ -19596,10 +19592,6 @@ packages:
 
   proxy-from-env@1.1.0:
     resolution: {integrity: sha512-D+zkORCbA9f1tdWRK0RaCR3GPv50cMxcrz4X8k5LTSUD1Dkw47mKJEZQNunItRTkWwgtaUSo1RVFRIG9ZXiFYg==}
-
-  proxy-from-env@2.1.0:
-    resolution: {integrity: sha512-cJ+oHTW1VAEa8cJslgmUZrc+sjRKgAKl3Zyse6+PV38hZe/V6Z14TbCuXcan9F9ghlz4QrFr2c92TNF82UkYHA==}
-    engines: {node: '>=10'}
 
   proxycheck-ts@0.0.11:
     resolution: {integrity: sha512-RxkN5FuklqDjiTNdRqair96AgkP/tc6boVZgNcLil17qNNmlZhXHPKhIlw51EdC+vgrsDCk5MA1fUzojEXo4Bg==}
@@ -20237,13 +20229,15 @@ packages:
 
   rpc-websockets@7.11.0:
     resolution: {integrity: sha512-IkLYjayPv6Io8C/TdCL5gwgzd1hFz2vmBZrjMw/SPEXo51ETOhnzgS4Qy5GWi2JQN7HKHa66J3+2mv0fgNh/7w==}
-    deprecated: deprecate 7.11.0
+    deprecated: This version is deprecated. Please upgrade to rpc-websockets@10.
 
   rpc-websockets@7.11.2:
     resolution: {integrity: sha512-pL9r5N6AVHlMN/vT98+fcO+5+/UcPLf/4tq+WUaid/PPUGS/ttJ3y8e9IqmaWKtShNAysMSjkczuEA49NuV7UQ==}
+    deprecated: This version is deprecated. Please upgrade to rpc-websockets@10.
 
   rpc-websockets@9.1.1:
     resolution: {integrity: sha512-1IXGM/TfPT6nfYMIXkJdzn+L4JEsmb0FL1O2OBjaH03V3yuUDdKFulGLMFG6ErV+8pZ5HVC0limve01RyO+saA==}
+    deprecated: This version is deprecated. Please upgrade to rpc-websockets@10.
 
   rtcpeerconnection-shim@1.2.15:
     resolution: {integrity: sha512-C6DxhXt7bssQ1nHb154lqeL0SXz5Dx4RczXZu2Aa/L1NJFnEVDxFwCBo3fqtuljhHIGceg5JKBV4XJ0gW5JKyw==}
@@ -20321,9 +20315,6 @@ packages:
     resolution: {integrity: sha512-Yaok4XELL1L9Im/ZUClKu//D2OP1rOljKj0Gf34a+GzLbMveOzL7CfqYo+JUa5Xt1nhTCW+OcKp/FtR7/iqj1w==}
     engines: {node: '>=14.0.0'}
     hasBin: true
-
-  sax@1.4.1:
-    resolution: {integrity: sha512-+aWOz7yVScEGoKNd4PA10LZ8sk0A/z5+nXQG5giUO5rprX9jgYsTdov9qCchZiPIZezbZH+jRut8nPodFAX4Jg==}
 
   sax@1.6.1:
     resolution: {integrity: sha512-42tBVwLWnaQvW5zc4HbZrTuWccECCZfBi92FDuwtqxasH+JbPB3/FOKb1m222K42R4WxuxzzMsTswfzgtSu64Q==}
@@ -20771,9 +20762,6 @@ packages:
 
   stream-json@1.8.0:
     resolution: {integrity: sha512-HZfXngYHUAr1exT4fxlbc1IOce1RYxp2ldeaf97LYCOPSoOqY/1Psp7iGvpb+6JIOgkra9zDYnPX01hGAHzEPw==}
-
-  stream-parser@0.3.1:
-    resolution: {integrity: sha512-bJ/HgKq41nlKvlhccD5kaCr/P+Hu0wPNKPJOH7en+YrJu/9EgqUF+88w5Jb6KNcjOFMhfX4B2asfeAtIGuHObQ==}
 
   stream-shift@1.0.3:
     resolution: {integrity: sha512-76ORR0DO1o1hlKwTbi/DM3EXWGf3ZJYO8cXX5RJwnul2DEg2oyoZyjLNoQM8WsvZiFKCRfC1O0J7iCvie3RZmQ==}
@@ -23085,15 +23073,15 @@ snapshots:
 
   '@aptos-labs/aptos-client@0.1.1':
     dependencies:
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       got: 11.8.6
     transitivePeerDependencies:
       - debug
       - supports-color
 
-  '@aptos-labs/aptos-client@1.2.0(axios@1.20.0)(got@13.0.0)':
+  '@aptos-labs/aptos-client@1.2.0(axios@1.23.0)(got@13.0.0)':
     dependencies:
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       got: 13.0.0
 
   '@aptos-labs/aptos-dynamic-transaction-composer@0.1.3': {}
@@ -23102,10 +23090,10 @@ snapshots:
     dependencies:
       '@aptos-labs/aptos-dynamic-transaction-composer': 0.1.3
 
-  '@aptos-labs/ts-sdk@1.39.0(axios@1.20.0)(got@13.0.0)':
+  '@aptos-labs/ts-sdk@1.39.0(axios@1.23.0)(got@13.0.0)':
     dependencies:
       '@aptos-labs/aptos-cli': 1.0.2
-      '@aptos-labs/aptos-client': 1.2.0(axios@1.20.0)(got@13.0.0)
+      '@aptos-labs/aptos-client': 1.2.0(axios@1.23.0)(got@13.0.0)
       '@aptos-labs/script-composer-pack': 0.0.9
       '@noble/curves': 1.8.1
       '@noble/hashes': 1.7.1
@@ -26147,7 +26135,7 @@ snapshots:
       '@cosmjs/socket': 0.32.4(bufferutil@4.0.9)(utf-8-validate@5.0.10)
       '@cosmjs/stream': 0.32.4
       '@cosmjs/utils': 0.32.4
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       readonly-date: 1.0.0
       xstream: 11.14.0
     transitivePeerDependencies:
@@ -26165,7 +26153,7 @@ snapshots:
       '@cosmjs/socket': 0.32.4(bufferutil@4.0.9)(utf-8-validate@5.0.10)
       '@cosmjs/stream': 0.32.4
       '@cosmjs/utils': 0.32.4
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       readonly-date: 1.0.0
       xstream: 11.14.0
     transitivePeerDependencies:
@@ -26183,7 +26171,7 @@ snapshots:
       '@cosmjs/socket': 0.33.1(bufferutil@4.0.9)(utf-8-validate@5.0.10)
       '@cosmjs/stream': 0.33.1
       '@cosmjs/utils': 0.33.1
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       readonly-date: 1.0.0
       xstream: 11.14.0
     transitivePeerDependencies:
@@ -26201,7 +26189,7 @@ snapshots:
 
   '@cosmology/lcd@0.13.5':
     dependencies:
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -28669,7 +28657,7 @@ snapshots:
       '@injectivelabs/ts-types': 1.14.47
       '@injectivelabs/utils': 1.14.48
       '@metamask/eth-sig-util': 4.0.1
-      axios: 0.27.2
+      axios: 0.36.0
       bech32: 2.0.0
       bip39: 3.1.0
       cosmjs-types: 0.7.2
@@ -28719,7 +28707,7 @@ snapshots:
       '@injectivelabs/ts-types': 1.14.47
       '@injectivelabs/utils': 1.14.48
       '@metamask/eth-sig-util': 4.0.1
-      axios: 0.27.2
+      axios: 0.36.0
       bech32: 2.0.0
       bip39: 3.1.0
       cosmjs-types: 0.7.2
@@ -28771,7 +28759,7 @@ snapshots:
       '@metamask/eth-sig-util': 4.0.1
       '@noble/curves': 1.8.1
       '@noble/hashes': 1.7.1
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       bech32: 2.0.0
       bip39: 3.1.0
       cosmjs-types: 0.9.0
@@ -28818,7 +28806,7 @@ snapshots:
       '@metamask/eth-sig-util': 4.0.1
       '@noble/curves': 1.8.1
       '@noble/hashes': 1.7.1
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       bech32: 2.0.0
       bip39: 3.1.0
       cosmjs-types: 0.9.0
@@ -28866,7 +28854,7 @@ snapshots:
       '@injectivelabs/ts-types': 1.14.47
       '@injectivelabs/utils': 1.14.48
       '@metamask/eth-sig-util': 4.0.1
-      axios: 0.27.2
+      axios: 0.36.0
       bech32: 2.0.0
       bip39: 3.1.0
       cosmjs-types: 0.9.0
@@ -28899,7 +28887,7 @@ snapshots:
       '@injectivelabs/networks': 1.14.47
       '@injectivelabs/ts-types': 1.14.47
       '@injectivelabs/utils': 1.14.48
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       bignumber.js: 9.3.1
       shx: 0.3.4
       snakecase-keys: 5.5.0
@@ -28965,7 +28953,7 @@ snapshots:
       '@injectivelabs/exceptions': 1.14.47
       '@injectivelabs/networks': 1.14.47
       '@injectivelabs/ts-types': 1.14.47
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       bignumber.js: 9.1.2
       http-status-codes: 2.3.0
     transitivePeerDependencies:
@@ -29778,7 +29766,7 @@ snapshots:
     dependencies:
       '@matterlabs/hardhat-zksync-solc': 1.3.0(encoding@0.1.13)(hardhat@2.22.19(bufferutil@4.0.7)(ts-node@10.9.2(@swc/core@1.15.10(@swc/helpers@0.5.23))(@types/node@22.14.0)(typescript@5.9.3))(typescript@5.9.3)(utf-8-validate@6.0.3))
       '@matterlabs/hardhat-zksync-telemetry': 1.1.1(debug@4.4.3)(hardhat@2.22.19(bufferutil@4.0.7)(ts-node@10.9.2(@swc/core@1.15.10(@swc/helpers@0.5.23))(@types/node@22.14.0)(typescript@5.9.3))(typescript@5.9.3)(utf-8-validate@6.0.3))
-      axios: 1.20.0(debug@4.4.3)
+      axios: 1.23.0(debug@4.4.3)
       chai: 4.5.0
       chalk: 4.1.2
       debug: 4.4.3(supports-color@8.1.1)
@@ -29894,7 +29882,7 @@ snapshots:
       '@matterlabs/hardhat-zksync-solc': 1.3.0(encoding@0.1.13)(hardhat@2.22.19(bufferutil@4.0.7)(ts-node@10.9.2(@swc/core@1.15.10(@swc/helpers@0.5.23))(@types/node@22.14.0)(typescript@5.9.3))(typescript@5.9.3)(utf-8-validate@6.0.3))
       '@matterlabs/hardhat-zksync-telemetry': 1.1.1(debug@4.4.3)(hardhat@2.22.19(bufferutil@4.0.7)(ts-node@10.9.2(@swc/core@1.15.10(@swc/helpers@0.5.23))(@types/node@22.14.0)(typescript@5.9.3))(typescript@5.9.3)(utf-8-validate@6.0.3))
       '@nomicfoundation/hardhat-verify': 2.0.13(hardhat@2.22.19(bufferutil@4.0.7)(ts-node@10.9.2(@swc/core@1.15.10(@swc/helpers@0.5.23))(@types/node@22.14.0)(typescript@5.9.3))(typescript@5.9.3)(utf-8-validate@6.0.3))
-      axios: 1.20.0(debug@4.4.3)
+      axios: 1.23.0(debug@4.4.3)
       cbor: 9.0.2
       chai: 4.5.0
       chalk: 4.1.2
@@ -30693,7 +30681,7 @@ snapshots:
       '@ethersproject/bytes': 5.7.0
       '@noble/curves': 1.9.6
       '@stablelib/ed25519': 1.0.3
-      axios: 1.20.0(debug@4.4.3)
+      axios: 1.23.0(debug@4.4.3)
       axios-oauth-client: 1.5.0
       axios-token-interceptor: 0.2.0
       base64url: 3.0.1
@@ -31025,7 +31013,7 @@ snapshots:
     dependencies:
       amazon-cognito-identity-js: 6.3.15(encoding@0.1.13)
       async-retry: 1.3.3
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       lodash: 4.18.1
       node-fetch: 2.7.0(encoding@0.1.13)
     transitivePeerDependencies:
@@ -31052,7 +31040,7 @@ snapshots:
   '@openzeppelin/defender-sdk-deploy-client@1.15.2(encoding@0.1.13)':
     dependencies:
       '@openzeppelin/defender-sdk-base-client': 1.15.2(encoding@0.1.13)
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       lodash: 4.18.1
     transitivePeerDependencies:
       - debug
@@ -31062,7 +31050,7 @@ snapshots:
   '@openzeppelin/defender-sdk-deploy-client@2.5.0(debug@4.4.3)(encoding@0.1.13)':
     dependencies:
       '@openzeppelin/defender-sdk-base-client': 2.5.0(encoding@0.1.13)
-      axios: 1.20.0(debug@4.4.3)
+      axios: 1.23.0(debug@4.4.3)
       lodash: 4.18.1
     transitivePeerDependencies:
       - aws-crt
@@ -31073,7 +31061,7 @@ snapshots:
   '@openzeppelin/defender-sdk-network-client@1.15.2(encoding@0.1.13)':
     dependencies:
       '@openzeppelin/defender-sdk-base-client': 1.15.2(encoding@0.1.13)
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       lodash: 4.18.1
     transitivePeerDependencies:
       - debug
@@ -31083,7 +31071,7 @@ snapshots:
   '@openzeppelin/defender-sdk-network-client@2.5.0(debug@4.4.3)(encoding@0.1.13)':
     dependencies:
       '@openzeppelin/defender-sdk-base-client': 2.5.0(encoding@0.1.13)
-      axios: 1.20.0(debug@4.4.3)
+      axios: 1.23.0(debug@4.4.3)
       lodash: 4.18.1
     transitivePeerDependencies:
       - aws-crt
@@ -31622,7 +31610,7 @@ snapshots:
     dependencies:
       '@pythnetwork/price-service-sdk': 1.8.0
       '@types/ws': 8.18.1
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       axios-retry: 3.9.1
       isomorphic-ws: 4.0.1(ws@8.23.1(bufferutil@4.0.9)(utf-8-validate@5.0.10))
       ts-log: 2.2.7
@@ -35021,7 +35009,7 @@ snapshots:
   '@solana/spl-governance@0.3.28(bufferutil@4.0.9)(encoding@0.1.13)(utf-8-validate@5.0.10)':
     dependencies:
       '@solana/web3.js': 1.98.0(bufferutil@4.0.9)(encoding@0.1.13)(utf-8-validate@5.0.10)
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       bignumber.js: 9.3.1
       bn.js: 5.2.1
       borsh: 0.3.1
@@ -36219,7 +36207,7 @@ snapshots:
   '@stellar/stellar-sdk@14.6.1':
     dependencies:
       '@stellar/stellar-base': 14.1.0
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       bignumber.js: 9.3.1
       commander: 14.0.3
       eventsource: 2.0.2
@@ -36316,7 +36304,7 @@ snapshots:
       node-polyfill-webpack-plugin: 2.0.1(webpack@5.98.0(@swc/core@1.15.10(@swc/helpers@0.5.23)))
       postcss: 8.5.31
       postcss-loader: 8.1.1(postcss@8.5.31)(typescript@5.9.3)(webpack@5.98.0(@swc/core@1.15.10(@swc/helpers@0.5.23)))
-      probe-image-size: 7.4.0
+      probe-image-size: 7.5.0
       react: 19.2.1
       react-dom: 19.2.1(react@19.2.1)
       react-refresh: 0.14.2
@@ -36775,7 +36763,7 @@ snapshots:
     dependencies:
       '@classic-terra/terra.proto': 1.1.0
       '@terra-money/terra.proto': 2.1.0
-      axios: 0.27.2
+      axios: 0.36.0
       bech32: 2.0.0
       bip32: 2.0.6
       bip39: 3.1.0
@@ -36794,7 +36782,7 @@ snapshots:
     dependencies:
       '@classic-terra/terra.proto': 1.1.0
       '@terra-money/terra.proto': 2.1.0
-      axios: 0.27.2
+      axios: 0.36.0
       bech32: 2.0.0
       bip32: 2.0.6
       bip39: 3.1.0
@@ -36964,7 +36952,7 @@ snapshots:
     dependencies:
       '@ton/core': 0.59.1(@ton/crypto@3.3.0)
       '@ton/crypto': 3.3.0
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       dataloader: 2.2.3
       symbol.inspect: 1.0.1
       teslabot: 1.5.0
@@ -38467,7 +38455,7 @@ snapshots:
       '@walletconnect/types': 2.19.2(@react-native-async-storage/async-storage@1.24.0(react-native@0.78.2(@babel/core@7.28.6)(@babel/preset-env@7.29.0(@babel/core@7.28.6))(@types/react@19.2.7)(bufferutil@4.0.9)(react@19.2.1)(utf-8-validate@5.0.10)))(@vercel/blob@2.3.0)(@vercel/functions@2.0.0(@aws-sdk/credential-provider-web-identity@3.777.0))(ioredis@5.7.0)
       '@walletconnect/utils': 2.19.2(@react-native-async-storage/async-storage@1.24.0(react-native@0.78.2(@babel/core@7.28.6)(@babel/preset-env@7.29.0(@babel/core@7.28.6))(@types/react@19.2.7)(bufferutil@4.0.9)(react@19.2.1)(utf-8-validate@5.0.10)))(@vercel/blob@2.3.0)(@vercel/functions@2.0.0(@aws-sdk/credential-provider-web-identity@3.777.0))(bufferutil@4.0.9)(ioredis@5.7.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76)
       '@walletconnect/window-getters': 1.0.1
-      es-toolkit: 1.33.0
+      es-toolkit: 1.54.0
       events: 3.3.0
       uint8arrays: 3.1.0
     transitivePeerDependencies:
@@ -38511,7 +38499,7 @@ snapshots:
       '@walletconnect/types': 2.19.2(@react-native-async-storage/async-storage@1.24.0(react-native@0.78.2(@babel/core@7.28.6)(@babel/preset-env@7.29.0(@babel/core@7.28.6))(@types/react@19.2.7)(bufferutil@4.0.9)(react@19.2.1)(utf-8-validate@5.0.10)))(@vercel/blob@2.3.0)(@vercel/functions@2.0.0(@aws-sdk/credential-provider-web-identity@3.777.0))(ioredis@5.7.0)
       '@walletconnect/utils': 2.19.2(@react-native-async-storage/async-storage@1.24.0(react-native@0.78.2(@babel/core@7.28.6)(@babel/preset-env@7.29.0(@babel/core@7.28.6))(@types/react@19.2.7)(bufferutil@4.0.9)(react@19.2.1)(utf-8-validate@5.0.10)))(@vercel/blob@2.3.0)(bufferutil@4.0.9)(ioredis@5.7.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.24.2)
       '@walletconnect/window-getters': 1.0.1
-      es-toolkit: 1.33.0
+      es-toolkit: 1.54.0
       events: 3.3.0
       uint8arrays: 3.1.0
     transitivePeerDependencies:
@@ -38555,7 +38543,7 @@ snapshots:
       '@walletconnect/types': 2.19.2(@react-native-async-storage/async-storage@1.24.0(react-native@0.78.2(@babel/core@7.28.6)(@babel/preset-env@7.29.0(@babel/core@7.28.6))(@types/react@19.2.7)(bufferutil@4.0.9)(react@19.2.1)(utf-8-validate@5.0.10)))(@vercel/blob@2.3.0)(@vercel/functions@2.0.0(@aws-sdk/credential-provider-web-identity@3.777.0))(ioredis@5.7.0)
       '@walletconnect/utils': 2.19.2(@react-native-async-storage/async-storage@1.24.0(react-native@0.78.2(@babel/core@7.28.6)(@babel/preset-env@7.29.0(@babel/core@7.28.6))(@types/react@19.2.7)(bufferutil@4.0.9)(react@19.2.1)(utf-8-validate@5.0.10)))(@vercel/blob@2.3.0)(@vercel/functions@2.0.0(@aws-sdk/credential-provider-web-identity@3.777.0))(bufferutil@4.0.9)(ioredis@5.7.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76)
       '@walletconnect/window-getters': 1.0.1
-      es-toolkit: 1.33.0
+      es-toolkit: 1.54.0
       events: 3.3.0
       uint8arrays: 3.1.0
     transitivePeerDependencies:
@@ -38916,7 +38904,7 @@ snapshots:
       '@walletconnect/sign-client': 2.19.2(@react-native-async-storage/async-storage@1.24.0(react-native@0.78.2(@babel/core@7.28.6)(@babel/preset-env@7.29.0(@babel/core@7.28.6))(@types/react@19.2.7)(bufferutil@4.0.9)(react@19.2.1)(utf-8-validate@5.0.10)))(@vercel/blob@2.3.0)(bufferutil@4.0.9)(ioredis@5.7.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76)
       '@walletconnect/types': 2.19.2(@react-native-async-storage/async-storage@1.24.0(react-native@0.78.2(@babel/core@7.28.6)(@babel/preset-env@7.29.0(@babel/core@7.28.6))(@types/react@19.2.7)(bufferutil@4.0.9)(react@19.2.1)(utf-8-validate@5.0.10)))(@vercel/blob@2.3.0)(@vercel/functions@2.0.0(@aws-sdk/credential-provider-web-identity@3.777.0))(ioredis@5.7.0)
       '@walletconnect/utils': 2.19.2(@react-native-async-storage/async-storage@1.24.0(react-native@0.78.2(@babel/core@7.28.6)(@babel/preset-env@7.29.0(@babel/core@7.28.6))(@types/react@19.2.7)(bufferutil@4.0.9)(react@19.2.1)(utf-8-validate@5.0.10)))(@vercel/blob@2.3.0)(@vercel/functions@2.0.0(@aws-sdk/credential-provider-web-identity@3.777.0))(bufferutil@4.0.9)(ioredis@5.7.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76)
-      es-toolkit: 1.33.0
+      es-toolkit: 1.54.0
       events: 3.3.0
     transitivePeerDependencies:
       - '@azure/app-configuration'
@@ -39138,7 +39126,7 @@ snapshots:
     dependencies:
       '@wormhole-foundation/sdk-base': 4.19.0
       '@wormhole-foundation/sdk-definitions': 4.19.0
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -39207,7 +39195,7 @@ snapshots:
       '@ethersproject/signing-key': 5.8.0
       '@terra-money/legacy.proto': '@terra-money/terra.proto@0.1.7'
       '@terra-money/terra.proto': 2.1.0
-      axios: 0.26.1
+      axios: 0.36.0
       bech32: 2.0.0
       bip32: 2.0.6
       bip39: 3.1.0
@@ -39229,14 +39217,14 @@ snapshots:
 
   '@xtuc/long@4.2.2': {}
 
-  '@zodios/core@10.9.6(axios@1.20.0)(zod@3.24.2)':
+  '@zodios/core@10.9.6(axios@1.23.0)(zod@3.24.2)':
     dependencies:
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       zod: 3.24.2
 
-  '@zodios/core@10.9.6(axios@1.20.0)(zod@3.25.76)':
+  '@zodios/core@10.9.6(axios@1.23.0)(zod@3.25.76)':
     dependencies:
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       zod: 3.25.76
 
   JSONStream@1.3.2:
@@ -39541,7 +39529,7 @@ snapshots:
     dependencies:
       '@noble/hashes': 1.1.3
       '@scure/bip39': 1.1.0
-      axios: 0.27.2
+      axios: 0.36.0
       form-data: 4.0.6
       tweetnacl: 1.0.3
     transitivePeerDependencies:
@@ -39650,7 +39638,7 @@ snapshots:
       fontace: 0.4.0
       github-slugger: 2.0.0
       html-escaper: 3.0.3
-      http-cache-semantics: 4.2.0
+      http-cache-semantics: 4.3.0
       import-meta-resolve: 4.2.0
       js-yaml: 4.3.2
       magic-string: 0.30.21
@@ -39791,9 +39779,9 @@ snapshots:
       '@babel/runtime': 7.28.6
       is-retry-allowed: 2.2.0
 
-  axios-retry@4.5.0(axios@1.20.0):
+  axios-retry@4.5.0(axios@1.23.0):
     dependencies:
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       is-retry-allowed: 2.2.0
 
   axios-token-interceptor@0.2.0:
@@ -39818,35 +39806,27 @@ snapshots:
     transitivePeerDependencies:
       - debug
 
-  axios@0.26.1:
-    dependencies:
-      follow-redirects: 1.16.2(debug@4.4.0)
-    transitivePeerDependencies:
-      - debug
-
-  axios@0.27.2:
+  axios@0.36.0:
     dependencies:
       follow-redirects: 1.16.2(debug@4.4.0)
       form-data: 4.0.6
     transitivePeerDependencies:
       - debug
 
-  axios@1.20.0(debug@4.4.0):
+  axios@1.23.0(debug@4.4.0):
     dependencies:
       follow-redirects: 1.16.2(debug@4.4.0)
       form-data: 4.0.6
       https-proxy-agent: 5.0.1
-      proxy-from-env: 2.1.0
     transitivePeerDependencies:
       - debug
       - supports-color
 
-  axios@1.20.0(debug@4.4.3):
+  axios@1.23.0(debug@4.4.3):
     dependencies:
       follow-redirects: 1.16.2(debug@4.4.3)
       form-data: 4.0.6
       https-proxy-agent: 5.0.1
-      proxy-from-env: 2.1.0
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -40418,7 +40398,7 @@ snapshots:
     dependencies:
       '@types/http-cache-semantics': 4.0.4
       get-stream: 6.0.1
-      http-cache-semantics: 4.2.0
+      http-cache-semantics: 4.3.0
       keyv: 4.5.4
       mimic-response: 4.0.0
       normalize-url: 8.0.2
@@ -40428,7 +40408,7 @@ snapshots:
     dependencies:
       clone-response: 1.0.3
       get-stream: 5.2.0
-      http-cache-semantics: 4.1.1
+      http-cache-semantics: 4.3.0
       keyv: 4.5.4
       lowercase-keys: 2.0.0
       normalize-url: 6.1.0
@@ -42018,7 +41998,7 @@ snapshots:
       has-tostringtag: 1.0.2
       hasown: 2.0.4
 
-  es-toolkit@1.33.0: {}
+  es-toolkit@1.54.0: {}
 
   es5-ext@0.10.64:
     dependencies:
@@ -43214,7 +43194,7 @@ snapshots:
   fireblocks-sdk@5.39.0:
     dependencies:
       '@notabene/pii-sdk': 1.17.1
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
       jsonwebtoken: 9.0.3
       platform: 1.3.6
       qs: 6.16.1
@@ -44208,9 +44188,7 @@ snapshots:
       domutils: 2.8.0
       entities: 2.2.0
 
-  http-cache-semantics@4.1.1: {}
-
-  http-cache-semantics@4.2.0: {}
+  http-cache-semantics@4.3.0: {}
 
   http-errors@1.4.0:
     dependencies:
@@ -47217,7 +47195,7 @@ snapshots:
     dependencies:
       debug: 3.2.7
       iconv-lite: 0.4.24
-      sax: 1.4.1
+      sax: 1.6.1
     transitivePeerDependencies:
       - supports-color
 
@@ -47619,8 +47597,8 @@ snapshots:
     dependencies:
       '@apidevtools/swagger-parser': 10.1.1(openapi-types@12.1.3)
       '@liuli-util/fs-extra': 0.1.0
-      '@zodios/core': 10.9.6(axios@1.20.0)(zod@3.25.76)
-      axios: 1.20.0(debug@4.4.0)
+      '@zodios/core': 10.9.6(axios@1.23.0)(zod@3.25.76)
+      axios: 1.23.0(debug@4.4.0)
       cac: 6.7.14
       handlebars: 4.7.10
       openapi-types: 12.1.3
@@ -48315,14 +48293,14 @@ snapshots:
 
   posthog-node@4.11.1:
     dependencies:
-      axios: 1.20.0(debug@4.4.0)
+      axios: 1.23.0(debug@4.4.0)
     transitivePeerDependencies:
       - debug
       - supports-color
 
   posthog-node@4.11.1(debug@4.4.3):
     dependencies:
-      axios: 1.20.0(debug@4.4.3)
+      axios: 1.23.0(debug@4.4.3)
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -48382,11 +48360,10 @@ snapshots:
   prismjs@1.30.0:
     optional: true
 
-  probe-image-size@7.4.0:
+  probe-image-size@7.5.0:
     dependencies:
       lodash.merge: 4.6.2
       needle: 2.9.1
-      stream-parser: 0.3.1
     transitivePeerDependencies:
       - supports-color
 
@@ -48486,8 +48463,6 @@ snapshots:
   proxy-compare@2.5.1: {}
 
   proxy-from-env@1.1.0: {}
-
-  proxy-from-env@2.1.0: {}
 
   proxycheck-ts@0.0.11(encoding@0.1.13):
     dependencies:
@@ -49633,8 +49608,6 @@ snapshots:
     optionalDependencies:
       '@parcel/watcher': 2.5.1
 
-  sax@1.4.1: {}
-
   sax@1.6.1: {}
 
   saxes@6.0.0:
@@ -50348,12 +50321,6 @@ snapshots:
     dependencies:
       stream-chain: 2.2.5
 
-  stream-parser@0.3.1:
-    dependencies:
-      debug: 2.6.9
-    transitivePeerDependencies:
-      - supports-color
-
   stream-shift@1.0.3: {}
 
   stream-to-array@2.3.0:
@@ -51063,7 +51030,7 @@ snapshots:
   ton-x@2.1.0:
     dependencies:
       '@types/bn.js': 5.1.6
-      axios: 0.27.2
+      axios: 0.36.0
       bn.js: 5.2.1
       fp-ts: 2.16.9
       io-ts: 2.2.22(fp-ts@2.16.9)

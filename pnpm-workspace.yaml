@@ -222,7 +222,8 @@ overrides:
   "@cprussin/jest-config>next@>=15 <15.5.29": ^15.5.29
   "@grpc/grpc-js@>=1 <1.13.6": ^1.13.6
   "@isaacs/brace-expansion@>=5 <5.0.1": ^5.0.1
-  "axios@>=1 <1.20.0": ^1.20.0
+  "axios@>=0.26 <0.36.0": ^0.36.0
+  "axios@>=1 <1.22.0": ^1.22.0
   "body-parser@>=1 <1.20.9": ^1.20.9
   "body-parser@>=2 <2.4.0": ^2.4.0
   "brace-expansion@>=1 <1.1.20": ^1.1.20
@@ -231,6 +232,7 @@ overrides:
   "defu@>=6 <6.1.5": ^6.1.5
   "devalue@>=5 <5.9.3": ^5.9.3
   "elliptic@>=6 <6.6.1": ^6.6.1
+  "es-toolkit@>=1 <1.53.1": ^1.53.1
   "fast-uri@>=3 <3.1.7": ^3.1.7
   "fast-xml-parser@>=4 <4.5.5": ^4.5.5
   "fflate@>=0.8 <0.8.3": ^0.8.3
