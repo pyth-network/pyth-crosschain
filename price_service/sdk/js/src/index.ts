@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import type {
   Price as JsonPrice,
   PriceFeed as JsonPriceFeed,
@@ -63,7 +61,7 @@ export class Price {
     return Number(this.conf) * 10 ** this.expo;
   }
 
-  static fromJson(json: any): Price {
+  static fromJson(json: unknown): Price {
     const jsonPrice: JsonPrice = Convert.toPrice(json);
     return new Price({
       conf: jsonPrice.conf,
@@ -73,7 +71,7 @@ export class Price {
     });
   }
 
-  toJson(): any {
+  toJson() {
     const jsonPrice: JsonPrice = {
       conf: this.conf,
       expo: this.expo,
@@ -132,7 +130,7 @@ export class PriceFeedMetadata {
     this.prevPublishTime = metadata.prevPublishTime;
   }
 
-  static fromJson(json: any): PriceFeedMetadata | undefined {
+  static fromJson(json: unknown): PriceFeedMetadata | undefined {
     if (json === undefined) {
       return undefined;
     }
@@ -147,7 +145,7 @@ export class PriceFeedMetadata {
     });
   }
 
-  toJson(): any {
+  toJson() {
     const jsonFeed: JsonPriceFeedMetadata = {
       attestation_time: this.attestationTime,
       emitter_chain: this.emitterChain,
@@ -203,7 +201,7 @@ export class PriceFeed {
     this.price = rawFeed.price;
   }
 
-  static fromJson(json: any): PriceFeed {
+  static fromJson(json: unknown): PriceFeed {
     const jsonFeed: JsonPriceFeed = Convert.toPriceFeed(json);
     return new PriceFeed({
       emaPrice: Price.fromJson(jsonFeed.ema_price),
@@ -214,12 +212,13 @@ export class PriceFeed {
     });
   }
 
-  toJson(): any {
+  toJson() {
     const jsonFeed: JsonPriceFeed = {
       ema_price: this.emaPrice.toJson(),
       id: this.id,
       metadata: this.metadata?.toJson(),
       price: this.price.toJson(),
+      ...(this.vaa === undefined ? {} : { vaa: this.vaa }),
     };
     return Convert.priceFeedToJson(jsonFeed);
   }

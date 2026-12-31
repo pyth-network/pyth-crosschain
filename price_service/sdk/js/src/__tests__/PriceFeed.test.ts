@@ -87,7 +87,7 @@ test("getMetadata returns PriceFeedMetadata as expected", () => {
   );
 });
 
-test("getVAA returns string as expected", () => {
+test("PriceFeed preserves the VAA through a JSON round trip", () => {
   const data = {
     ema_price: {
       conf: "2",
@@ -107,7 +107,6 @@ test("getVAA returns string as expected", () => {
 
   const priceFeed = PriceFeed.fromJson(data);
 
-  expect(priceFeed.getVAA()).toBe(
-    "abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdef",
-  );
+  expect(priceFeed.getVAA()).toBe(data.vaa);
+  expect(PriceFeed.fromJson(priceFeed.toJson()).getVAA()).toBe(data.vaa);
 });

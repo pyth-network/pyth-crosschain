@@ -87,5 +87,5 @@
   },
   "type": "module",
   "types": "./dist/cjs/index.d.ts",
-  "version": "1.9.0"
+  "version": "1.9.1"
 }
